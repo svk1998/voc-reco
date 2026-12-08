@@ -52,7 +52,7 @@ extract:
 llm:
   server: vllm                     # vllm | ollama  (python -m voc_reco doctor tells you which)
   base_url: http://LLM_HOST:8000   # vLLM usually :8000, Ollama :11434
-  model: Qwen3.6-35B               # exact name from /v1/models (vLLM) or `ollama list`
+  model: LLM_MODEL_NAME            # exact name from /v1/models (vLLM) or `ollama list`
   api_key: ""                      # only if vLLM was started with --api-key
   temperature: 0.1
   max_tokens: 4096

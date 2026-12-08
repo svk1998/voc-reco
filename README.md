@@ -1,203 +1,206 @@
-# voc-reco: VoC cause, resolution and customer reply recommendation service
+# voc-reco
 
-A separate service that recommends causes and resolutions for new VoCs, using 2025-2026
-VoC history. It runs on in-house infrastructure only:
+A self-hosted service that recommends **causes**, **resolutions** and a **customer reply** for new
+Voice-of-Customer (VoC) feedback. It learns from historical VoC that already has a recorded cause
+and resolution, and runs next to an existing VoC system, which calls it over HTTP.
+
+For each new VoC it returns:
+
+- the 3 most likely cause codes,
+- up to 3 resolution codes with steps, ranked by a playbook of what fixed each cause before,
+- supporting past cases, a confidence level and a new-issue flag,
+- a customer reply draft built only from approved wording, with safety checks.
+
+## Components
 
 | Part | Used for |
 |---|---|
-| Qwen3.6 35B on vLLM or Ollama | summaries, taxonomy naming, labeling, cause classification, final answer |
-| Embedding model on Ollama | dense vectors |
-| Reranker on vLLM (`/v1/rerank`) | reranking retrieved VoCs |
-| Qdrant | new collection `reco_voc_cases` (dense + BM25 sparse); existing collections untouched |
-| MySQL | reads the existing VoC table; writes only `reco_*` tables |
+| LLM on vLLM or Ollama (prompts and settings tuned for Qwen models) | summaries, taxonomy naming, labeling, cause classification, final answer, customer reply, evaluation judge |
+| Embedding model (Ollama or any OpenAI-compatible server) | dense vectors |
+| Cross-encoder reranker on vLLM (`/v1/rerank`) | reranking retrieved VoCs (optional) |
+| Qdrant >= 1.10 | its own collection (dense + BM25 sparse vectors); other collections are never touched |
+| MySQL | reads the source VoC table(s); writes only `reco_*` tables |
 
-The existing VoC system calls `POST /recommend` and `POST /feedback`. Nothing else in it changes.
+The existing system calls `POST /recommend` and `POST /feedback`; nothing else in it has to change.
 
-## Implementation plan
+## How it works
 
-`docs/implementation_plan.md` explains the whole approach phase by phase: architecture, data,
-taxonomy without experts, labeling checks, playbook, retrieval, classification, customer replies,
-evaluation (including the old RAG comparison and the Qwen judge), rollout, timeline and pitfalls.
+1. **Taxonomy.** Free-text causes and resolutions from history are clustered and named by the LLM
+   into versioned code lists (`CAUSE_...`, `RES_...`), then checked automatically.
+2. **Labels.** Every historical VoC gets a cause code and one or two resolution codes.
+3. **Playbook.** For each cause (by product and market), which resolutions were used and how often.
+4. **Retrieval.** Normalized summaries of labeled VoCs are indexed in Qdrant for hybrid search.
+5. **Classification.** The LLM reads the taxonomy and similar past VoCs; their codes also vote
+   (an optional trained classifier can add a third signal).
+6. **Answer.** Resolutions come from the playbook, never from free generation; the customer reply
+   uses only approved steps and is a draft for review by default.
 
-## Aligning with the existing system (Codex)
+`docs/implementation_plan.md` explains the approach phase by phase, with diagrams, evaluation
+design, rollout and common pitfalls.
 
-`AGENTS.md` describes the code and the rules every change must keep; Codex reads it
-automatically. `docs/codex_alignment_prompt.md` is a ready prompt: put `Frontend/`, `backend/`
-and `voc-reco/` in one workspace, start Codex there, paste the prompt. Codex inspects the real
-VoC schema, cause/resolution format, vector DB, model servers and existing recommendation and
-search endpoints, stops with a findings report, then adapts voc-reco after your go-ahead.
+## Requirements
 
-## Setup (office PC)
+- Python 3.10 or newer
+- Reachable LLM, embedding and (optional) reranker servers
+- Qdrant 1.10 or newer
+- MySQL with read access to the VoC data and a schema for the `reco_*` tables
 
-```bat
-py -3.11 -m venv .venv
-.venv\Scripts\activate
+## Setup
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-copy config.example.yaml config.yaml
-set MYSQL_PASSWORD=...
-mysql -u USER -p DB_NAME < sql\schema.sql
+cp config.example.yaml config.yaml   # Windows: copy config.example.yaml config.yaml
+export MYSQL_PASSWORD=...            # Windows: set MYSQL_PASSWORD=...
+mysql -u USER -p DB_NAME < sql/schema.sql
 ```
 
-Edit `config.yaml`:
+Edit `config.yaml` (it is git-ignored; `${NAME}` values are read from environment variables):
 
-1. `source.query` and `source.columns`: your VoC table and column names
-   (product, market/country, VoC text, cause, resolution, created_at). Map optional fields
-   (device type, app version, OS, model) under `context_columns`.
+1. `source.query`, `source.columns`, `source.context_columns`: your VoC table(s) and column names
+   (id, created date, product, market, VoC text, cause, resolution; optional device type,
+   app version, OS, model).
 2. `llm`, `embedding`, `reranker`, `qdrant`: hosts and exact model names.
-3. `domain.description`: what your VoC covers (it goes into every prompt).
+3. `domain`: what your VoC covers; it goes into every prompt.
+4. `reply`: sign-off, allowed links and forbidden words for customer replies.
 
-Then check everything is reachable:
+Check that everything is reachable:
 
-```bat
+```bash
 python -m voc_reco doctor
 ```
 
-`doctor` tells you whether the LLM host is vLLM or Ollama and lists its model names.
+`doctor` reports whether the LLM host is vLLM or Ollama and lists its model names.
+With Ollama, the client sends `num_ctx` (`llm.context_length`) on every call, because Ollama's
+default context is small and long prompts would be cut silently. With vLLM, start the server with
+`--max-model-len` of at least 16k.
 
-**Ollama only:** if you use Ollama for Qwen, the service sends `num_ctx` (from `llm.context_length`)
-on every call, because Ollama's default context is small and long prompts would be cut silently.
-**vLLM only:** make sure the server's `--max-model-len` is at least 16k.
+## First build
 
-## First build (about 12 weeks, see the plan doc)
-
-```bat
-python -m voc_reco extract                      :: clean + PII mask + near-duplicate groups; writes work\data_profile.xlsx
-python -m voc_reco cluster cause                :: cluster distinct cause texts
-python -m voc_reco name cause                   :: Qwen names clusters -> work\cause_taxonomy_draft.xlsx
-python -m voc_reco apply-taxonomy cause         :: draft -> cause_taxonomy.xlsx v1.0
+```bash
+python -m voc_reco extract                  # clean, mask PII, group near-duplicates; work/data_profile.xlsx
+python -m voc_reco cluster cause            # cluster distinct cause texts
+python -m voc_reco name cause               # LLM names clusters -> work/cause_taxonomy_draft.xlsx
+python -m voc_reco apply-taxonomy cause     # draft -> work/cause_taxonomy.xlsx (v1.0)
 python -m voc_reco cluster resolution
 python -m voc_reco name resolution
 python -m voc_reco apply-taxonomy resolution
-python -m voc_reco label cause                  :: label every distinct cause text
+python -m voc_reco label cause              # label every distinct cause text
 python -m voc_reco label resolution
-python -m voc_reco check-taxonomy cause         :: no-expert checks; writes a new draft with suggested merges
-python -m voc_reco apply-taxonomy cause         :: accept suggestions -> v1.1 (labels remapped, no relabel)
+python -m voc_reco check-taxonomy cause     # automated checks; writes a new draft with suggested merges
+python -m voc_reco apply-taxonomy cause     # accept suggestions -> v1.1 (cached labels remapped)
 python -m voc_reco check-taxonomy resolution
 python -m voc_reco apply-taxonomy resolution
-python -m voc_reco summarize                    :: Qwen summary per VoC (cached, resumable)
+python -m voc_reco summarize                # normalized summary per VoC (cached, resumable)
 python -m voc_reco playbook
-python -m voc_reco index                        :: load Qdrant collection
-python -m voc_reco evaluate --split valid       :: tune weights/thresholds from work\eval\...\analysis.xlsx
-python -m voc_reco evaluate --split test --old-rag-file old_rag_answers.xlsx
-python -m voc_reco publish                      :: taxonomy, playbook, labels -> MySQL
-python -m voc_reco serve                        :: REST API on port 8090
+python -m voc_reco index                    # load the Qdrant collection
+python -m voc_reco evaluate --split valid   # tune weights and thresholds (work/eval/.../analysis.xlsx)
+python -m voc_reco evaluate --split test
+python -m voc_reco publish                  # taxonomy, playbook, labels -> MySQL
+python -m voc_reco serve                    # REST API (port 8090 by default)
 ```
 
-You can edit any draft Excel before `apply-taxonomy`: set `action` to keep / merge / rename / drop,
-fill `merge_into` or `new_code`. For resolution codes, fill `standard_steps` (internal steps separated by `>`)
-and `customer_steps` (approved wording for customers). Without `customer_steps`, a reply that uses
-that resolution always needs review.
+Every draft Excel can be edited before `apply-taxonomy`: set `action` to keep / merge / rename /
+drop and fill `merge_into` or `new_code`. For resolution codes, fill `standard_steps` (internal
+steps separated by `>`) and `customer_steps` (approved wording for customers). A reply that uses a
+resolution without `customer_steps` always needs review.
 
-Repeat `check-taxonomy` + `apply-taxonomy` until the check summary shows label agreement >= 0.85
-and no suggested merges you disagree with.
+Repeat `check-taxonomy` and `apply-taxonomy` until the check summary shows label agreement of at
+least 0.85 and no suggested merges you disagree with.
 
-## VoC about many kinds of devices
+## Taxonomy quality without domain experts
 
-VoC submitted through the app can be about the app itself or about any device: hubs and sensors,
-appliances, TVs, phones, wearables, third-party devices. The pipeline handles this through the
-`product` column:
+`check-taxonomy` replaces expert review with checks on the data itself:
 
-- `domain.description` in `config.yaml` tells every prompt which devices the VoC covers; edit it.
-- `name` puts the device in a cause code when the cause is device-specific (`CAUSE_WASHER_...`),
-  and keeps it general when it applies to any device.
-- Retrieval and the playbook prefer VoCs of the same product, then fall back to all products.
-- When the cause list is too long for one prompt, Qwen is shown the causes already seen for that
-  product (plus the neighbours' causes and the catch-alls).
-- Customer steps can differ per product: the same "reset the device" fix needs different steps
-  for a sensor, a washer or a TV.
+- causes whose rows were fixed the same way (Jensen-Shannon distance of their resolution mix
+  < 0.15, confirmed by the LLM) are suggested for merging;
+- causes whose most common fix covers < 30% of rows are flagged BROAD;
+- codes with < 10 rows are suggested for merging into the closest definition;
+- a sample is labeled twice with the taxonomy shuffled; codes with < 80% agreement are flagged
+  AMBIGUOUS;
+- an LLM critic pass lists overlapping and vague definitions.
 
-```bat
-python -m voc_reco customer-steps-template --min-rows 20   :: work\customer_steps.xlsx
+The main success metric, resolution hit@k, uses the recorded historical resolution as ground truth.
+
+## Multiple products and devices
+
+The `product` column carries which product or device a VoC is about, and the pipeline uses it:
+
+- `name` puts the device in a cause code when the cause is device-specific
+  (`CAUSE_..._WASHER_...`) and keeps it general otherwise;
+- retrieval and the playbook prefer VoCs of the same product, then fall back to all products;
+- when the cause list is too long for one prompt, the LLM sees the causes already seen for that
+  product first (plus the neighbours' causes and the catch-alls);
+- customer steps can differ per product:
+
+```bash
+python -m voc_reco customer-steps-template --min-rows 20   # work/customer_steps.xlsx
 ```
 
 Fill `customer_steps` per row (empty product = any product). Replies use the product-specific
 steps first, then the any-product row, then `customer_steps` in the resolution taxonomy.
-`publish` copies the sheet to MySQL `reco_customer_steps` for the service. Re-running the command
-never overwrites your sheet; it writes `customer_steps_template.xlsx` instead.
+`publish` copies the sheet to MySQL `reco_customer_steps`. Re-running the command never overwrites
+your sheet; it writes `customer_steps_template.xlsx` instead.
 
-## Comparison report: Old RAG vs Old RAG + Playbook vs Revised RAG + Playbook
+## Evaluation
 
-`compare` runs three variants on the same held-out VoCs and writes one report:
+All evaluation runs on held-out VoCs (the newest ones by default). The playbook is rebuilt from
+training rows and search is restricted to training rows, so nothing leaks from the rows being
+scored.
+
+**Code matching** (`evaluate`): retrieval recall@15, cause top-1/top-3 and macro-F1, resolution
+hit@1/2/3, new-issue rate, a weight grid and a confidence calibration table. Baselines: the top
+resolutions for the product and market alone, and the neighbour vote alone.
+
+**LLM judge** (`judge`): compares the system's customer reply with the resolution text support
+actually sent, action by action and across languages. It reports same fix, same or partial,
+same or valid alternative, unsafe content and a 1-5 score, split by confidence. Because the judge
+and the generator can be the same model, a person checks a random sample:
+
+```bash
+python -m voc_reco judge --split test -n 200    # work/eval/judge_test_*/judge.xlsx, metrics.json
+# fill human_verdict for the spot_check rows, then
+python -m voc_reco judge-agreement work/eval/judge_test_<time>/judge.xlsx
+```
+
+Use the judge's rates only when agreement with the human sample is at least 0.8.
+
+**Comparison with an existing recommendation system** (`compare`): runs three variants on the same
+VoCs and writes `report.md`:
 
 | Variant | Retrieval | Decision |
 |---|---|---|
-| A Old RAG | your current recommendation endpoint, called per VoC | its answer as-is |
-| B Old RAG + Playbook | your current VoC search endpoint | classifier + playbook + customer reply |
-| C Revised RAG + Playbook | Qdrant hybrid search + vLLM reranker | same classifier, playbook and reply |
+| A. Old RAG | the existing recommendation endpoint, called per VoC | its answer as-is |
+| B. Old RAG + Playbook | the existing VoC search endpoint | classifier, playbook and customer reply |
+| C. Revised RAG + Playbook | Qdrant hybrid search + reranker | same as B |
 
-Fill `compare.old_rag` and `compare.old_search` in `config.yaml` (URL, headers, body template with
-`{voc_text}` `{product}` `{market}` `{top_k}` ..., and the JSON paths to the answer / hits), then:
+Configure `compare.old_rag` and `compare.old_search` (URL, headers, request body template with
+`{voc_text}` `{product}` `{market}` `{top_k}` ..., JSON paths to the answer and the hits), check
+them with `doctor`, then run `python -m voc_reco compare --split test -n 300`. The report gives
+every rate with a 95% bootstrap interval and paired McNemar tests (B vs A, C vs B, C vs A).
+Existing-search hits are kept only if they are labeled training VoCs; existing-RAG answers almost
+identical to the reference are flagged as possible self-retrieval and reported separately.
+Leave a URL empty to skip that variant.
 
-```bat
-python -m voc_reco doctor                         :: checks both endpoints and the JSON paths
-python -m voc_reco compare --split test -n 300    :: work\eval\compare_test_*\report.md, rows.xlsx, metrics.json
-```
-
-The report has resolution hit@1/2/3, cause accuracy and retrieval recall, judge rates (same fix,
-same or partial, valid alternative, unsafe, score), latency and errors, each with 95% bootstrap
-intervals, and paired McNemar tests for B vs A, C vs B and C vs A. Leak protection: old-search hits
-are kept only if they are labeled training VoCs; old-RAG answers almost identical to the reference
-(`compare.leak_similarity`) are flagged, and the report shows the old RAG with and without them,
-because its own index contains the test VoCs. Leave a URL empty to skip that variant.
-
-## Qwen judge (reply vs what support actually sent)
-
-`evaluate` matches codes. `judge` reads the texts: it compares the system's customer reply with the
-resolution text that support sent for the same held-out VoC, so it also credits a different but valid fix.
-
-```bat
-python -m voc_reco judge --split test -n 200      :: work\eval\judge_test_*\judge.xlsx + metrics.json
-:: fill human_verdict for the 50 spot_check rows, then
-python -m voc_reco judge-agreement work\eval\judge_test_<time>\judge.xlsx
-```
-
-Per VoC the judge returns `fix_match` (same / partial / different / no_fix_in_reference),
-`valid_alternative`, `unsafe` (promises, internal codes, invented facts...), `missing` steps,
-`score` 1-5 and a reason. `metrics.json` reports, over references that contain a fix: same_fix,
-same_or_partial, same_or_valid_alternative, unsafe_rate, mean_score, split by confidence, plus
-`would_auto_send` (replies that would skip review). Qwen judging Qwen can be lenient, so trust these
-rates only when `judge-agreement` shows >= 0.8 agreement with the human spot check.
+**Reply review** (`review-replies`): writes draft replies for held-out VoCs next to the recorded
+resolution, with a send / edit / reject column for reviewers.
 
 ## Optional: trained cause classifier
 
-A logistic regression on summary embeddings + one-hot product, market, device type and OS,
-trained on your labeled rows. It is a third signal next to Qwen and the neighbour vote and is
-off by default (`trained_classifier.enabled: false`); with it off, nothing changes.
+A logistic regression on summary embeddings plus one-hot product, market, device type and OS. It
+adds a third signal next to the LLM and the neighbour vote and is off by default
+(`trained_classifier.enabled: false`).
 
-```bat
-:: set trained_classifier.enabled: true in config.yaml, then
-python -m voc_reco train-classifier             :: split=train -> work\models\cause_clf_train.joblib, prints valid accuracy
-python -m voc_reco evaluate --split valid       :: adds B4 (classifier alone) and a 3-way weight grid
-python -m voc_reco train-classifier --all       :: all rows -> cause_clf_all.joblib, used by the service
+```bash
+python -m voc_reco train-classifier          # train split -> work/models/cause_clf_train.joblib (used by evaluate)
+python -m voc_reco evaluate --split valid    # adds B4 (classifier alone) and a 3-way weight grid
+python -m voc_reco train-classifier --all    # all rows -> cause_clf_all.joblib (used by the service)
 ```
 
-Keep it only if the weight grid in `analysis.xlsx` gives `w_clf` > 0 a better top-1/top-3 than
-`w_clf` = 0; then copy the best `w_llm`, `w_knn`, `w_clf` into `classify`. To cut Qwen calls,
-set `classify.use_llm: false`: causes then come from the classifier + neighbour vote only
-(summary and final answer still use Qwen). `weekly` retrains the all-rows model when enabled.
-Retrain after every `apply-taxonomy`; codes the taxonomy no longer has are ignored at prediction time.
-
-## Without domain experts
-
-`check-taxonomy` replaces expert review:
-
-- causes whose rows were fixed the same way (Jensen-Shannon distance of resolution mix < 0.15, confirmed by Qwen) -> merge
-- causes whose most common fix covers < 30% of rows -> flagged BROAD
-- codes with < 10 rows -> merge into the closest definition
-- a sample is labeled twice with the taxonomy shuffled; codes with < 80% agreement -> flagged AMBIGUOUS
-- a Qwen critic pass lists overlapping and vague definitions
-
-The main success metric (resolution hit@3) uses the historical resolution as ground truth,
-so no expert is needed to show the new service beats the current RAG.
-
-## Weekly refresh
-
-```bat
-python -m voc_reco weekly          :: extract -> label -> summarize -> playbook -> [train-classifier --all] -> index -> publish
-curl -X POST http://localhost:8090/reload
-```
-
-Labels and summaries are cached, so only new VoCs go to the LLM.
+Keep it only if the weight grid shows a gain with `w_clf` > 0. `classify.use_llm: false` takes
+causes from the classifier and the vote only, saving one LLM call per VoC. Retrain after every
+`apply-taxonomy`.
 
 ## API
 
@@ -211,36 +214,15 @@ POST /recommend
 
 Response:
 
-- `customer_reply`: **the only part meant for the customer**: `text`, `language`, `used_resolutions`,
-  `needs_review`, `review_reasons`. Send `text` only when `needs_review` is false, or after a person
-  approved or edited it.
-- Internal (for your team, never sent): `voc_summary`, `causes` (top 3 with score), `recommendations`
-  (resolution code, title, internal steps, why, supporting past cases, share of past cases), `evidence`,
-  `confidence` (high / medium / low), `new_issue`, `escalate`, `latency_ms`.
+- `customer_reply`: **the only part meant for the customer**: `text`, `language`,
+  `used_resolutions`, `needs_review`, `review_reasons`. Send `text` only when `needs_review` is
+  false, or after a person approved or edited it.
+- Internal fields (never sent to customers): `voc_summary`, `causes`, `recommendations`
+  (resolution code, title, internal steps, why, supporting past cases, share of past cases),
+  `evidence`, `retrieved`, `confidence` (high / medium / low), `new_issue`, `escalate`,
+  `taxonomy_version`, `latency_ms`.
 
 Every call is logged to `reco_predictions`.
-
-### Customer replies
-
-Qwen writes the reply only from the `customer_steps` column of the resolution taxonomy: customer-safe
-wording your team writes and approves (separate from internal `standard_steps`). Then code checks the
-draft: no internal codes, case ids or masked values (`<EMAIL>`...), no links outside
-`reply.allowed_urls`, no `reply.forbidden_words` (refund, compensation...), length limit.
-
-`needs_review` is true when any of these hold: `reply.auto_send` is false (the default), confidence is
-not high, the issue looks new, a used resolution has no approved `customer_steps`, or a check failed.
-New or uncertain issues get no fix: the reply acknowledges, says the issue went to engineering and asks
-for missing details (app version, phone and OS, hub or device model, when it started).
-
-Before going live, and before ever turning on `auto_send`:
-
-```bat
-python -m voc_reco review-replies --split test -n 50    :: work\eval\reply_review_*.xlsx
-```
-
-Reviewers mark each draft send / edit / reject. Consider `auto_send: true` only after drafts are sent
-unchanged for weeks; even then only clean, high-confidence replies skip review. The existing system
-sends `reply_action` (sent_as_is / edited / not_sent) and `final_reply` with `/feedback`.
 
 ```http
 POST /feedback
@@ -249,33 +231,76 @@ POST /feedback
  "reply_action": "edited", "final_reply": "<text actually sent>"}
 ```
 
-A call takes several seconds (three Qwen calls). Have the existing system request it when the VoC
-is created and store the result, rather than calling it while an agent waits.
+`POST /reload` reloads the taxonomy and playbook; `GET /health` reports their versions.
+
+A request makes several LLM calls and can take a few seconds. Request it when a VoC is created and
+store the result, rather than calling it while someone waits.
+
+### Customer reply safety
+
+The reply is written only from approved `customer_steps`, then checked in code: no internal codes,
+case ids or masked values (`<EMAIL>` ...), no links outside `reply.allowed_urls`, none of
+`reply.forbidden_words` (refund, compensation ...), and a length limit. `needs_review` is true when
+`reply.auto_send` is false (the default), confidence is not high, the issue looks new, a used
+resolution has no approved steps, or a check failed. New or uncertain issues get no fix: the reply
+acknowledges the issue, says it was passed on, and asks for missing details.
+
+Turn on `auto_send` only after reviewers have sent most drafts unchanged for weeks
+(`reply_action = sent_as_is` in `reco_feedback`).
+
+## Refresh
+
+```bash
+python -m voc_reco weekly    # extract -> label -> summarize -> playbook -> [train-classifier --all] -> index -> publish
+curl -X POST http://localhost:8090/reload
+```
+
+Labels and summaries are cached, so only new VoCs go to the LLM. Schedule it with cron or your job
+scheduler.
+
+## Adapting to your environment
+
+`AGENTS.md` describes the code, the rules every change must keep and where to change what; coding
+agents such as Codex read it automatically. `docs/codex_alignment_prompt.md` is a ready prompt for
+aligning this service with an existing VoC system: place the existing frontend, backend and this
+repository in one workspace, start the agent there and paste the prompt. It inspects the real
+schema, text formats, vector database, model servers and existing endpoints, stops with a findings
+report, then adapts the service after your go-ahead.
 
 ## Tests
 
-```bat
+```bash
 pytest -q
 ```
 
-The tests fake the LLM, embeddings and reranker, and run Qdrant in memory, so they need no servers.
+The tests fake the LLM, embeddings, reranker and existing endpoints, and run Qdrant in memory, so
+they need no servers.
 
 ## Layout
 
 ```text
 voc_reco/
-  cli.py            commands
-  config.py         config.yaml loader
-  llm.py            Qwen client (vLLM / Ollama), JSON schemas
-  embed.py rerank.py store.py sparse.py   embeddings, reranker, Qdrant, BM25 vectors
-  text.py           cleaning + PII masking
-  prompts.py        every prompt
-  taxonomy.py summary.py workspace.py db.py
-  offline/          extract, cluster, name, apply_taxonomy, label, check, split, master,
-                    summarize, playbook, index, publish
-  online/           retriever, classifier, recommender
-  trained.py        optional trained cause classifier (offline/train_classifier.py trains it)
-  evaluate.py       metrics, baselines, weight tuning, calibration
-  service.py        FastAPI app
-sql/schema.sql      reco_* tables
+  cli.py               commands (python -m voc_reco -h)
+  config.py            config.yaml loader
+  llm.py               LLM client (vLLM / Ollama), JSON schemas
+  embed.py rerank.py   embeddings, reranker
+  store.py sparse.py   Qdrant collection, BM25 sparse vectors
+  db.py                MySQL access
+  text.py              cleaning and PII masking
+  prompts.py           every prompt
+  taxonomy.py summary.py workspace.py net.py
+  reply.py             customer reply and safety checks
+  customer_steps.py    optional product-specific customer steps
+  trained.py           optional trained cause classifier
+  evaluate.py          code-matching metrics, baselines, weight tuning, reply review sheet
+  judge.py             LLM judge against the resolution text actually sent
+  compare.py           comparison with an existing recommendation system
+  doctor.py            dependency checks
+  service.py           FastAPI app
+  offline/             extract, cluster, name, apply_taxonomy, label, check, split, master,
+                       summarize, playbook, index, publish, train_classifier
+  online/              retriever, classifier, recommender
+sql/schema.sql         reco_* tables
+docs/                  implementation plan, coding-agent prompt
+tests/                 pytest suite
 ```

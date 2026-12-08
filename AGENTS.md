@@ -97,12 +97,12 @@ Split (train/valid/test) is assigned per `dup_group`, from created_at (or year),
 
 ## Commands
 
-```bat
+```bash
 pip install -r requirements.txt
-copy config.example.yaml config.yaml      :: then edit
-python -m voc_reco doctor                 :: checks LLM, embeddings, reranker, Qdrant, MySQL, compare endpoints
-pytest -q                                 :: full suite, no servers needed
-python -m voc_reco -h                     :: all commands
+cp config.example.yaml config.yaml        # then edit (Windows: copy)
+python -m voc_reco doctor                 # checks LLM, embeddings, reranker, Qdrant, MySQL, compare endpoints
+pytest -q                                 # full suite, no servers needed
+python -m voc_reco -h                     # all commands
 ```
 
 Main commands: `extract`, `cluster <field>`, `name <field>`, `apply-taxonomy <field>`,

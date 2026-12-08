@@ -126,7 +126,7 @@ The service uses only servers you already run. One `config.yaml` holds every hos
 - **Context window.** Ollama's default context is small and truncates silently; the client sends `num_ctx` = `llm.context_length` (32k) on every call. On vLLM, start the server with `--max-model-len` of at least 16k. Keep prefix caching on (vLLM default), since every labeling prompt starts with the same taxonomy.
 - **Batches.** Labeling sends 10 texts per call and summaries 10 VoCs per call; `llm.concurrency` (default 4) runs calls in parallel.
 
-**Setup on the office PC**
+**Setup**
 
 ```text
 py -3.11 -m venv .venv
@@ -639,7 +639,7 @@ If a gate fails, fix that phase before moving on. A taxonomy problem found late 
 
 **Checklist**
 
-- [ ] Codebase copied to the office PC; `pytest -q` passes
+- [ ] Repository cloned and installed; `pytest -q` passes
 - [ ] `config.yaml` filled; `sql/schema.sql` run; `doctor` all OK
 - [ ] `extract` run; `data_profile.xlsx` read; alias maps filled; 50-row spot check of masking
 - [ ] `cluster` + `name` + `apply-taxonomy` for cause and resolution (v1.0)
