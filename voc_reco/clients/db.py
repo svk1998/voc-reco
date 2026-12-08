@@ -4,7 +4,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from .config import CFG
+from voc_reco.config import CFG
 
 
 @lru_cache

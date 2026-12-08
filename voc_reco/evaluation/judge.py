@@ -13,13 +13,13 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from . import workspace as ws
-from .config import CFG
-from .contracts import RecommendationResult, as_result, require_columns
-from .llm import LLMError, chat_json
-from .net import ServiceError
-from .prompts import JUDGE
-from .text import row_context
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.core.contracts import RecommendationResult, as_result, require_columns
+from voc_reco.clients.llm import LLMError, chat_json
+from voc_reco.clients.net import ServiceError
+from voc_reco.core.prompts import JUDGE
+from voc_reco.core.text import row_context
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def summarize_verdicts(df: pd.DataFrame) -> dict:
 
 
 def run(split="test", n=200, recommender=None, llm_fn=chat_json):
-    from .online.recommender import Recommender
+    from voc_reco.online.recommender import Recommender
     m = require_columns(ws.read(ws.MASTER), ["voc_id", "split", "product", "market", "voc_text", "voc_clean",
                                              "resolution_clean", "resolution_code"], "judge")
     rows = m[(m["split"] == split) & m["voc_clean"].notna() & m["resolution_clean"].notna()]

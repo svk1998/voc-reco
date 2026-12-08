@@ -10,10 +10,10 @@ pytest.importorskip("openpyxl")
 
 from sqlalchemy import text  # noqa: E402
 
-from voc_reco import db  # noqa: E402
-from voc_reco import workspace as ws  # noqa: E402
+from voc_reco.clients import db  # noqa: E402
+from voc_reco.core import workspace as ws  # noqa: E402
 from voc_reco.offline import publish  # noqa: E402
-from voc_reco.offline.playbook import build  # noqa: E402
+from voc_reco.core.playbook import build  # noqa: E402
 
 # SQLite stand-ins for sql/schema.sql (MySQL syntax): same tables and columns.
 DDL = [
@@ -105,7 +105,7 @@ def test_service_loads_everything_from_the_database(sqlite, cfg):
 
 
 def test_missing_steps_table_is_not_fatal(sqlite):
-    from voc_reco import customer_steps
+    from voc_reco.core import customer_steps
     with db.engine().begin() as conn:
         conn.execute(text("DROP TABLE reco_customer_steps"))
     assert customer_steps.load("mysql") == {}

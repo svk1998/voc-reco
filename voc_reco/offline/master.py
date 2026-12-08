@@ -5,10 +5,10 @@ only sends new or changed rows to the LLM.
 """
 import pandas as pd
 
-from .. import workspace as ws
-from ..summary import text_hash
-from ..text import context_fields
-from .split import assign_split
+from voc_reco.core import workspace as ws
+from voc_reco.core.summary import text_hash
+from voc_reco.core.text import context_fields
+from voc_reco.offline.split import assign_split
 
 
 def contexts(df):

@@ -3,9 +3,9 @@ import logging
 
 import pandas as pd
 
-from .. import workspace as ws
-from ..summary import summarize_items, text_hash
-from .master import build_master, contexts
+from voc_reco.core import workspace as ws
+from voc_reco.core.summary import summarize_items, text_hash
+from voc_reco.offline.master import build_master, contexts
 
 log = logging.getLogger(__name__)
 

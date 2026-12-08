@@ -1,5 +1,5 @@
 """All LLM prompts in one place. Domain wording comes from config `domain`."""
-from .config import CFG
+from voc_reco.config import CFG
 
 
 def domain():

@@ -5,11 +5,11 @@ the issue is not new, every used resolution has approved customer steps, and all
 """
 import re
 
-from .config import CFG
-from .llm import LLMError, chat_json, reply_schema
-from .net import ServiceError
-from .prompts import REPLY
-from .text import context_str
+from voc_reco.config import CFG
+from voc_reco.clients.llm import LLMError, chat_json, reply_schema
+from voc_reco.clients.net import ServiceError
+from voc_reco.core.prompts import REPLY
+from voc_reco.core.text import context_str
 
 INTERNAL = re.compile(r"\b(?:CAUSE|RES)_[A-Z0-9_]+\b|NEEDS_REVIEW|<(?:EMAIL|PHONE|ID|MAC|IP)>")
 URL = re.compile(r"https?://[^\s)\]>\"']+")

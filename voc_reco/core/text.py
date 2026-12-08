@@ -4,7 +4,7 @@ import unicodedata
 
 import pandas as pd
 
-from .config import CFG
+from voc_reco.config import CFG
 
 # Order matters: UUIDs before phone numbers, so device IDs aren't half-masked.
 PII = [

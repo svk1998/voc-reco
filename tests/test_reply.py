@@ -1,10 +1,10 @@
 """Customer reply: approved steps only, code checks, draft vs auto-send."""
 import pandas as pd
 
-from voc_reco.llm import LLMError
-from voc_reco.offline.playbook import build
+from voc_reco.clients.llm import LLMError
+from voc_reco.core.playbook import build
 from voc_reco.online.recommender import Recommender
-from voc_reco.reply import build_reply, check_reply, reply_language
+from voc_reco.core.reply import build_reply, check_reply, reply_language
 
 STEPS = {"RES_REPAIR_DEVICE": "Remove the sensor in the app > Reset it > Add it again",
          "RES_GUIDE_RELOGIN": ""}                       # no approved customer wording yet

@@ -3,9 +3,9 @@ import logging
 
 import numpy as np
 
-from .. import workspace as ws
-from ..config import CFG
-from ..embed import embed
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.clients.embed import embed
 
 log = logging.getLogger(__name__)
 

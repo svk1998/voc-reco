@@ -1,6 +1,6 @@
 import pandas as pd
 
-from voc_reco.offline.playbook import build, lookup, product_market_baseline, resolutions_for, row_weights
+from voc_reco.core.playbook import build, lookup, product_market_baseline, resolutions_for, row_weights
 
 
 def rows(cause, product, market, res, n, year=2026, res2=None):

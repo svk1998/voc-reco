@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import CFG
+from voc_reco.config import CFG
 
 CLEAN = "voc_clean.parquet"
 MASTER = "voc_master.parquet"

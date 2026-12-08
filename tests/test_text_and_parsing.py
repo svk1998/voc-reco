@@ -1,8 +1,8 @@
 import pytest
 
-from voc_reco.llm import LLMError, label_schema, parse_json
-from voc_reco.sparse import doc_vector, query_vector, term_id
-from voc_reco.text import clean_text, context_str, norm_key
+from voc_reco.clients.llm import LLMError, label_schema, parse_json
+from voc_reco.clients.sparse import doc_vector, query_vector, term_id
+from voc_reco.core.text import clean_text, context_str, norm_key
 
 
 def test_pii_is_masked():

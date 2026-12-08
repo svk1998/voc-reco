@@ -7,7 +7,7 @@ import yaml
 from pydantic import ValidationError
 
 from voc_reco import config
-from voc_reco.contracts import RecommendResponse, as_result, require_columns
+from voc_reco.core.contracts import RecommendResponse, as_result, require_columns
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.yaml"
 

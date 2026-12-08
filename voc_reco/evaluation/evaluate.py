@@ -16,16 +16,16 @@ import pandas as pd
 from sklearn.metrics import f1_score
 from tqdm import tqdm
 
-from . import taxonomy as tx
-from . import workspace as ws
-from .config import CFG
-from .contracts import as_result, require_columns
-from .offline import playbook as pbk
-from .offline.label import label_texts
-from .online.classifier import CauseClassifier, combine
-from .online.retriever import Retriever
-from .text import row_context
-from .trained import load_for
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.core.contracts import as_result, require_columns
+from voc_reco.core import playbook as pbk
+from voc_reco.offline.label import label_texts
+from voc_reco.online.classifier import CauseClassifier, combine
+from voc_reco.online.retriever import Retriever
+from voc_reco.core.text import row_context
+from voc_reco.online.trained_model import load_for
 
 EVAL_COLUMNS = ["voc_id", "split", "product", "market", "voc_clean", "voc_summary", "cause_code", "resolution_code"]
 
@@ -105,7 +105,7 @@ def old_rag_score(path, master, res_tax):
 
 def review_replies(split="test", n=50, recommender=None):
     """Full pipeline (train-only playbook and index) on n VoCs -> Excel for reviewing customer replies."""
-    from .online.recommender import Recommender
+    from voc_reco.online.recommender import Recommender
     m = ws.read(ws.MASTER)
     require_columns(m, ["voc_id", "split", "product", "market", "voc_text", "voc_clean", "resolution_text"],
                     "review-replies")

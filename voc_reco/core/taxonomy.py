@@ -1,7 +1,7 @@
 """Load and format cause/resolution taxonomies."""
 import pandas as pd
 
-from . import workspace as ws
+from voc_reco.core import workspace as ws
 
 UNKNOWN = {"cause": "CAUSE_UNKNOWN", "resolution": "RES_NO_ACTION"}
 OTHER = {"cause": "CAUSE_OTHER", "resolution": "RES_OTHER"}
@@ -33,7 +33,7 @@ def gold_resolutions(row) -> set:
 
 def load(field, source="work") -> pd.DataFrame:
     if source == "mysql":
-        from . import db
+        from voc_reco.clients import db
         df = db.read_sql("SELECT * FROM reco_taxonomy WHERE kind = :kind", {"kind": field})
         if df.empty:
             raise RuntimeError(f"reco_taxonomy has no '{field}' rows; run `publish` first")

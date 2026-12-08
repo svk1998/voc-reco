@@ -1,9 +1,9 @@
 """Normalized English summaries of VoC text; the same prompt is used offline and online."""
 import hashlib
 
-from .llm import chat_json, map_json, summary_schema
-from .prompts import SUMMARY, domain
-from .text import context_str
+from voc_reco.clients.llm import chat_json, map_json, summary_schema
+from voc_reco.core.prompts import SUMMARY, domain
+from voc_reco.core.text import context_str
 
 MAX_CHARS = 1500
 

@@ -3,12 +3,12 @@ import logging
 
 import pandas as pd
 
-from .. import taxonomy as tx
-from .. import workspace as ws
-from ..config import CFG
-from ..llm import label_schema, map_json
-from ..prompts import LABEL, domain
-from .master import build_master
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.clients.llm import label_schema, map_json
+from voc_reco.core.prompts import LABEL, domain
+from voc_reco.offline.master import build_master
 
 log = logging.getLogger(__name__)
 MAX_CHARS = 500

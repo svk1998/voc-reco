@@ -4,7 +4,7 @@ import hashlib
 import numpy as np
 import pandas as pd
 
-from ..config import CFG
+from voc_reco.config import CFG
 
 
 def _unit(key) -> float:

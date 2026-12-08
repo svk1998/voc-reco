@@ -20,13 +20,13 @@ from typing import Literal, Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
-from .config import CFG
-from .contracts import RecommendResponse
-from .llm import LLMError
-from .net import ServiceError
-from .online.recommender import Recommender
-from .text import clean_text
+from voc_reco.clients import db
+from voc_reco.config import CFG
+from voc_reco.core.contracts import RecommendResponse
+from voc_reco.clients.llm import LLMError
+from voc_reco.clients.net import ServiceError
+from voc_reco.online.recommender import Recommender
+from voc_reco.core.text import clean_text
 
 log = logging.getLogger(__name__)
 state = {}

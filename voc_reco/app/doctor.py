@@ -1,6 +1,6 @@
 """Check every dependency before running the pipeline: LLM, embeddings, reranker, Qdrant, MySQL."""
-from .config import CFG
-from .net import get_json
+from voc_reco.config import CFG
+from voc_reco.clients.net import get_json
 
 
 def _check(name, fn):
@@ -43,28 +43,28 @@ def run():
         return f"{server} with models {models}{note}{missing}"
 
     def llm_json():
-        from .llm import chat_json
+        from voc_reco.clients.llm import chat_json
         out = chat_json('Reply with the JSON object {"ok": true, "model": "<your name>"}.',
                         schema={"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"},
                                                                                     "model": {"type": "string"}}})
         return out
 
     def embedding():
-        from .embed import embed
+        from voc_reco.clients.embed import embed
         v = embed(["Hub offline after firmware update"], progress=False)
         return f"dimension {v.shape[1]}"
 
     def reranker():
-        from .rerank import rerank
+        from voc_reco.clients.rerank import rerank
         return rerank("zigbee sensor offline", ["Zigbee motion sensor shows offline", "TV remote not pairing"], 2)
 
     def qdrant():
-        from . import store
+        from voc_reco.clients import store
         names = [c.name for c in store.client().get_collections().collections]
         return f"collections {names}" + ("" if store.collection() in names else f" ({store.collection()} not created yet)")
 
     def mysql():
-        from . import db
+        from voc_reco.clients import db
         n = db.read_sql(f"SELECT COUNT(*) AS n FROM ({CFG['source']['query']}) t")["n"].iloc[0]
         return f"source query returns {n} rows"
 
@@ -78,7 +78,7 @@ def run():
         ok &= _check("MySQL source", mysql)
 
     def trained_classifier():
-        from .trained import model_path
+        from voc_reco.online.trained_model import model_path
         files = {scope: model_path(scope).exists() for scope in ("train", "all")}
         if not any(files.values()):
             raise RuntimeError("enabled but not trained; run `train-classifier` (and `--all` for the service)")
@@ -89,14 +89,14 @@ def run():
               "product": "hub", "market": "kr", "created_at": "", "top_k": 5, "summary": ""}
 
     def old_rag():
-        from .compare import OldRagClient
+        from voc_reco.evaluation.compare import OldRagClient
         answer, seconds = OldRagClient(cmp["old_rag"]).recommend(sample)
         if not answer.strip():
             raise RuntimeError("empty answer: check compare.old_rag.body and answer_path")
         return f"{seconds:.1f}s, answer starts {answer[:100]!r}"
 
     def old_search():
-        from .compare import call_endpoint, get_path
+        from voc_reco.evaluation.compare import call_endpoint, get_path
         c = cmp["old_search"]
         reply, seconds = call_endpoint(c, sample)
         hits = get_path(reply, c.get("hits_path", ""))

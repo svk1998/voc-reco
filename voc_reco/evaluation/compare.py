@@ -22,13 +22,13 @@ import pandas as pd
 from scipy.stats import binomtest
 from tqdm import tqdm
 
-from . import taxonomy as tx
-from . import workspace as ws
-from .config import CFG
-from .contracts import as_result, require_columns
-from .judge import candidate_text, judge_one, summarize_verdicts
-from .net import request_json
-from .text import clean_text, row_context
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.core.contracts import as_result, require_columns
+from voc_reco.evaluation.judge import candidate_text, judge_one, summarize_verdicts
+from voc_reco.clients.net import request_json
+from voc_reco.core.text import clean_text, row_context
 
 log = logging.getLogger(__name__)
 NAMES = {"A": "Old RAG", "B": "Old RAG + Playbook", "C": "Revised RAG + Playbook", "B1": "Product + market majority"}
@@ -172,7 +172,7 @@ def hits(codes, gold, k):
 
 def build_variants(master, pb, cause_tax, res_tax):
     """A (if configured), B (if configured) and C, sharing one playbook and taxonomy."""
-    from .online.recommender import Recommender
+    from voc_reco.online.recommender import Recommender
     c = CFG.get("compare") or {}
     shared = {"playbook": pb, "cause_tax": cause_tax, "res_tax": res_tax}
     variants = {}
@@ -185,13 +185,13 @@ def build_variants(master, pb, cause_tax, res_tax):
 
 
 def run(split="test", n=300, judge=True, variants=None, llm_fn=None, label_fn=None, embed_fn=None):
-    from .llm import chat_json
-    from .offline import playbook as pbk
-    from .offline.label import label_texts
+    from voc_reco.clients.llm import chat_json
+    from voc_reco.core import playbook as pbk
+    from voc_reco.offline.label import label_texts
     llm_fn = llm_fn or chat_json
     label_fn = label_fn or label_texts
     if embed_fn is None:
-        from .embed import embed as embed_fn
+        from voc_reco.clients.embed import embed as embed_fn
 
     m = require_columns(ws.read(ws.MASTER), ["voc_id", "split", "product", "market", "voc_text", "voc_clean",
                                              "resolution_clean", "resolution_code", "cause_code"], "compare")

@@ -2,9 +2,9 @@
 import pandas as pd
 import pytest
 
-from voc_reco import workspace as ws
-from voc_reco.judge import VERDICTS, agreement, candidate_text, judge_one, run, summarize_verdicts
-from voc_reco.llm import LLMError
+from voc_reco.core import workspace as ws
+from voc_reco.evaluation.judge import VERDICTS, agreement, candidate_text, judge_one, run, summarize_verdicts
+from voc_reco.clients.llm import LLMError
 
 
 def test_judge_one_validates_output(cfg):

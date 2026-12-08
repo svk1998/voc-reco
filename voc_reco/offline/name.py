@@ -9,12 +9,12 @@ import re
 import numpy as np
 import pandas as pd
 
-from .. import taxonomy as tx
-from .. import workspace as ws
-from ..config import CFG
-from ..embed import embed
-from ..llm import chat_json, map_json
-from ..prompts import CATEGORIES, MEANING, NAME, PATTERN, SAME_PAIR, areas, domain
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.clients.embed import embed
+from voc_reco.clients.llm import chat_json, map_json
+from voc_reco.core.prompts import CATEGORIES, MEANING, NAME, PATTERN, SAME_PAIR, areas, domain
 
 log = logging.getLogger(__name__)
 

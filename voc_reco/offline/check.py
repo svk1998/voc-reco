@@ -16,14 +16,14 @@ import pandas as pd
 from scipy.spatial.distance import jensenshannon
 from scipy.stats import entropy
 
-from .. import taxonomy as tx
-from .. import workspace as ws
-from ..config import CFG
-from ..embed import embed
-from ..llm import chat_json, free_schema, map_json
-from ..prompts import CRITIC, SAME_PAIR
-from .label import label_texts
-from .name import SAME_SCHEMA, resolve_merges
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.clients.embed import embed
+from voc_reco.clients.llm import chat_json, free_schema, map_json
+from voc_reco.core.prompts import CRITIC, SAME_PAIR
+from voc_reco.offline.label import label_texts
+from voc_reco.offline.name import SAME_SCHEMA, resolve_merges
 
 log = logging.getLogger(__name__)
 

@@ -5,21 +5,21 @@ import time
 
 import pandas as pd
 
-from .. import taxonomy as tx
-from .. import workspace as ws
-from ..config import CFG
-from ..contracts import (Cause, CustomerReply, Evidence, Recommendation, RecommendationResult, Retrieved,
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.core.contracts import (Cause, CustomerReply, Evidence, Recommendation, RecommendationResult, Retrieved,
                          require_columns)
-from ..customer_steps import lookup as lookup_steps
-from ..llm import LLMError, chat_json, compose_schema
-from ..net import ServiceError
-from ..offline.playbook import lookup
-from ..prompts import COMPOSE
-from ..reply import build_reply
-from ..summary import summarize_items
-from ..text import clean_text, context_str, norm_market, norm_product
-from .classifier import CauseClassifier, codes_by_product
-from .retriever import Retriever
+from voc_reco.core.customer_steps import lookup as lookup_steps
+from voc_reco.clients.llm import LLMError, chat_json, compose_schema
+from voc_reco.clients.net import ServiceError
+from voc_reco.core.playbook import lookup
+from voc_reco.core.prompts import COMPOSE
+from voc_reco.core.reply import build_reply
+from voc_reco.core.summary import summarize_items
+from voc_reco.core.text import clean_text, context_str, norm_market, norm_product
+from voc_reco.online.classifier import CauseClassifier, codes_by_product
+from voc_reco.online.retriever import Retriever
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def _str_or_none(value):
 class Recommender:
     def __init__(self, cause_tax, res_tax, playbook, retriever, llm_fn=chat_json, summarize_fn=None, trained=None,
                  customer_steps=None):
-        """customer_steps: optional {(resolution_code, product or ""): steps} (voc_reco.customer_steps)."""
+        """customer_steps: optional {(resolution_code, product or ""): steps} (voc_reco.core.customer_steps)."""
         self.classifier = CauseClassifier(cause_tax, llm_fn, trained=trained, product_codes=codes_by_product(playbook))
         self.res = res_tax.set_index("code")
         self.playbook = playbook
@@ -52,12 +52,12 @@ class Recommender:
     def from_config(cls, source=None):
         source = source or CFG["service"].get("taxonomy_source", "mysql")
         if source == "mysql":
-            from .. import db
+            from voc_reco.clients import db
             playbook = db.read_sql("SELECT * FROM reco_playbook")
         else:
             playbook = ws.read(ws.PLAYBOOK)
-        from .. import customer_steps
-        from ..trained import load_for
+        from voc_reco.core import customer_steps
+        from voc_reco.online.trained_model import load_for
         return cls(tx.load("cause", source), tx.load("resolution", source), playbook, Retriever(),
                    trained=load_for("service"), customer_steps=customer_steps.load(source))
 
@@ -66,9 +66,9 @@ class Recommender:
         """Recommender for held-out evaluation: playbook and search from training rows only, the
         train-split classifier, product-specific customer steps from work_dir. Used by evaluate,
         judge and compare, so all three score the same setup."""
-        from .. import customer_steps
-        from ..offline.playbook import build
-        from ..trained import load_for
+        from voc_reco.core import customer_steps
+        from voc_reco.core.playbook import build
+        from voc_reco.online.trained_model import load_for
         if playbook is None:
             require_columns(master, ["split"], "evaluation")
             playbook = build(master[master["split"] == "train"])

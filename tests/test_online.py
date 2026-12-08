@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from voc_reco.llm import LLMError
-from voc_reco.offline.playbook import build
+from voc_reco.clients.llm import LLMError
+from voc_reco.core.playbook import build
 from voc_reco.online.classifier import CauseClassifier, combine, is_new_issue, knn_vote, restrict_taxonomy
 from voc_reco.online.recommender import Recommender, confidence
 

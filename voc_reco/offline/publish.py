@@ -3,10 +3,10 @@ import logging
 
 import pandas as pd
 
-from .. import db
-from .. import taxonomy as tx
-from .. import workspace as ws
-from ..text import context_fields
+from voc_reco.clients import db
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.core.text import context_fields
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ def run():
                         {"kind": field, "v": tx.version(t)})
         log.info("reco_taxonomy: %d %s codes (%s)", len(out), field, tx.version(t))
 
-    from ..customer_steps import FILE as STEPS_FILE, from_frame
+    from voc_reco.core.customer_steps import FILE as STEPS_FILE, from_frame
     if ws.exists(STEPS_FILE):
         steps = from_frame(ws.read(STEPS_FILE))
         db.replace_rows("reco_customer_steps", pd.DataFrame(

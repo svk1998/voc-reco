@@ -8,10 +8,10 @@ import pytest
 pytest.importorskip("pyarrow")
 pytest.importorskip("openpyxl")
 
-from voc_reco import store  # noqa: E402
-from voc_reco import taxonomy as tx  # noqa: E402
-from voc_reco import workspace as ws  # noqa: E402
-from voc_reco.contracts import Cause, CustomerReply, Recommendation, RecommendationResult  # noqa: E402
+from voc_reco.clients import store  # noqa: E402
+from voc_reco.core import taxonomy as tx  # noqa: E402
+from voc_reco.core import workspace as ws  # noqa: E402
+from voc_reco.core.contracts import Cause, CustomerReply, Recommendation, RecommendationResult  # noqa: E402
 from voc_reco.offline import check, cluster, index, label, name, summarize  # noqa: E402
 
 TOPICS = {"zigbee": 0, "wifi": 1, "login": 2, "routine": 3}
@@ -224,12 +224,12 @@ def test_evaluate_run_writes_metrics(cfg):
 
 
 def evaluate_run(cfg):
-    from voc_reco import evaluate
+    from voc_reco.evaluation import evaluate
     return evaluate.run("valid", n=50, retriever=FakeRetriever())
 
 
 def test_review_replies_sheet(cfg):
-    from voc_reco import evaluate
+    from voc_reco.evaluation import evaluate
 
     class Reco:
         def recommend(self, voc_text, product, market, context=None):

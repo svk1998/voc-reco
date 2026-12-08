@@ -9,9 +9,9 @@ import logging
 
 import pandas as pd
 
-from . import taxonomy as tx
-from . import workspace as ws
-from .text import norm_product
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.core.text import norm_product
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ def load(source="work") -> dict:
     """(resolution_code, product or "") -> approved steps. Empty when nothing was provided."""
     try:
         if source == "mysql":
-            from . import db
+            from voc_reco.clients import db
             return from_frame(db.read_sql("SELECT resolution_code, product, customer_steps FROM reco_customer_steps"))
         return from_frame(ws.read(FILE)) if ws.exists(FILE) else {}
     except _optional_source_errors() as e:       # optional table: never block the service

@@ -4,9 +4,9 @@ import logging
 import numpy as np
 import pandas as pd
 
-from .. import workspace as ws
-from ..config import CFG
-from ..text import clean_text, context_fields, norm_market, norm_product
+from voc_reco.core import workspace as ws
+from voc_reco.config import CFG
+from voc_reco.core.text import clean_text, context_fields, norm_market, norm_product
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ def load_source() -> pd.DataFrame:
         opts = {"keep_default_na": False, "na_values": [""]}
         df = pd.read_excel(f, **opts) if f.lower().endswith((".xlsx", ".xls")) else pd.read_csv(f, **opts)
     else:
-        from .. import db
+        from voc_reco.clients import db
         df = db.read_sql(s["query"])
 
     mapping = {**s["columns"], **(s.get("context_columns") or {})}
@@ -108,7 +108,7 @@ def run():
 
     threshold = (CFG.get("extract") or {}).get("near_dup_threshold")
     if threshold:
-        from ..embed import embed
+        from voc_reco.clients.embed import embed
         vecs = embed(df["voc_clean"].tolist())
         df["dup_group"] = near_dup_groups(vecs, df["voc_id"].tolist(), threshold)
     else:

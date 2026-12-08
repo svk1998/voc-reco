@@ -9,9 +9,9 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from voc_reco import service  # noqa: E402
-from voc_reco.contracts import Cause, CustomerReply, Recommendation, RecommendationResult  # noqa: E402
-from voc_reco.llm import LLMError  # noqa: E402
+from voc_reco.app import service  # noqa: E402
+from voc_reco.core.contracts import Cause, CustomerReply, Recommendation, RecommendationResult  # noqa: E402
+from voc_reco.clients.llm import LLMError  # noqa: E402
 
 BODY = {"voc_id": "42", "product": "Hub", "market": "KR",
         "voc_text": "Sensor offline, reach me at kim@example.com", "context": {"os": "Android"}}

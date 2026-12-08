@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from voc_reco import compare
-from voc_reco import workspace as ws
-from voc_reco.compare import OldSearchRetriever, bootstrap_ci, fill, get_path, mcnemar
+from voc_reco.evaluation import compare
+from voc_reco.core import workspace as ws
+from voc_reco.evaluation.compare import OldSearchRetriever, bootstrap_ci, fill, get_path, mcnemar
 
 
 def test_fill_keeps_types_and_formats_strings():

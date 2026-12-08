@@ -2,7 +2,7 @@
 import uuid
 from functools import lru_cache
 
-from .config import CFG
+from voc_reco.config import CFG
 
 DENSE, SPARSE = "dense", "bm25"
 KEYWORD_FIELDS = ["voc_id", "product", "market", "cause_code", "resolution_code", "split", "device_type"]

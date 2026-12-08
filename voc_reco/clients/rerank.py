@@ -1,6 +1,6 @@
 """Cross-encoder reranker served by vLLM (/v1/rerank)."""
-from .config import CFG
-from .net import post_json
+from voc_reco.config import CFG
+from voc_reco.clients.net import post_json
 
 
 def rerank(query, docs, top_n):

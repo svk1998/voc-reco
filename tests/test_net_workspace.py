@@ -5,9 +5,9 @@ import pandas as pd
 import pytest
 import requests
 
-from voc_reco import net
-from voc_reco import workspace as ws
-from voc_reco.net import ServiceError
+from voc_reco.clients import net
+from voc_reco.core import workspace as ws
+from voc_reco.clients.net import ServiceError
 
 
 class Resp:

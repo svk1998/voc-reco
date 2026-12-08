@@ -5,8 +5,8 @@ import pytest
 pytest.importorskip("pyarrow")
 pytest.importorskip("openpyxl")
 
-from voc_reco import taxonomy as tx  # noqa: E402
-from voc_reco import workspace as ws  # noqa: E402
+from voc_reco.core import taxonomy as tx  # noqa: E402
+from voc_reco.core import workspace as ws  # noqa: E402
 from voc_reco.offline import apply_taxonomy, extract, label, master  # noqa: E402
 
 

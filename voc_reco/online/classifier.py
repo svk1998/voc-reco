@@ -3,12 +3,12 @@ and (optional) the trained classifier."""
 import numpy as np
 import pandas as pd
 
-from .. import taxonomy as tx
-from ..config import CFG
-from ..llm import LLMError, chat_json, classify_schema
-from ..net import ServiceError
-from ..prompts import CLASSIFY
-from ..text import context_str
+from voc_reco.core import taxonomy as tx
+from voc_reco.config import CFG
+from voc_reco.clients.llm import LLMError, chat_json, classify_schema
+from voc_reco.clients.net import ServiceError
+from voc_reco.core.prompts import CLASSIFY
+from voc_reco.core.text import context_str
 
 
 def knn_vote(codes) -> dict:
@@ -74,7 +74,7 @@ def restrict_taxonomy(tax: pd.DataFrame, neighbour_codes, max_codes, product_cod
 
 class CauseClassifier:
     def __init__(self, tax: pd.DataFrame, llm_fn=chat_json, cfg=None, trained=None, product_codes=None):
-        """trained: optional TrainedCauseModel (voc_reco.trained); None = Qwen + vote only.
+        """trained: optional TrainedCauseModel (voc_reco.online.trained_model); None = Qwen + vote only.
         product_codes: product -> cause codes seen for it (codes_by_product), used to trim large taxonomies."""
         self.tax = tax
         self.llm_fn = llm_fn

@@ -10,8 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tqdm import tqdm
 
-from .config import CFG
-from .net import ServiceError, post_json
+from voc_reco.config import CFG
+from voc_reco.clients.net import ServiceError, post_json
 
 log = logging.getLogger(__name__)
 

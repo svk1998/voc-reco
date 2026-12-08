@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 import yaml
 
-from voc_reco import cli, config, doctor, prompts
+from voc_reco.app import cli, doctor
+from voc_reco import config
+from voc_reco.core import prompts
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.yaml"
 
@@ -57,16 +59,16 @@ def record(monkeypatch, module, attr, calls):
     (["check-taxonomy", "resolution"], ("voc_reco.offline.check", "run"), ("resolution",), {}),
     (["summarize"], ("voc_reco.offline.summarize", "run"), (), {}),
     (["playbook"], ("voc_reco.offline.playbook", "run"), (), {}),
-    (["customer-steps-template", "--min-rows", "7"], ("voc_reco.customer_steps", "write_template"), (7,), {}),
+    (["customer-steps-template", "--min-rows", "7"], ("voc_reco.core.customer_steps", "write_template"), (7,), {}),
     (["train-classifier", "--all"], ("voc_reco.offline.train_classifier", "run"), ("all",), {}),
     (["index", "--keep"], ("voc_reco.offline.index", "run"), (), {"recreate": False}),
-    (["evaluate", "--split", "test", "-n", "5"], ("voc_reco.evaluate", "run"), ("test", 5, None), {}),
-    (["review-replies", "-n", "3"], ("voc_reco.evaluate", "review_replies"), ("test", 3), {}),
-    (["judge", "-n", "4"], ("voc_reco.judge", "run"), ("test", 4), {}),
-    (["judge-agreement", "j.xlsx"], ("voc_reco.judge", "agreement"), ("j.xlsx",), {}),
-    (["compare", "-n", "2", "--no-judge"], ("voc_reco.compare", "run"), ("test", 2), {"judge": False}),
+    (["evaluate", "--split", "test", "-n", "5"], ("voc_reco.evaluation.evaluate", "run"), ("test", 5, None), {}),
+    (["review-replies", "-n", "3"], ("voc_reco.evaluation.evaluate", "review_replies"), ("test", 3), {}),
+    (["judge", "-n", "4"], ("voc_reco.evaluation.judge", "run"), ("test", 4), {}),
+    (["judge-agreement", "j.xlsx"], ("voc_reco.evaluation.judge", "agreement"), ("j.xlsx",), {}),
+    (["compare", "-n", "2", "--no-judge"], ("voc_reco.evaluation.compare", "run"), ("test", 2), {"judge": False}),
     (["publish"], ("voc_reco.offline.publish", "run"), (), {}),
-    (["doctor"], ("voc_reco.doctor", "run"), (), {}),
+    (["doctor"], ("voc_reco.app.doctor", "run"), (), {}),
 ])
 def test_cli_dispatch(config_file, monkeypatch, argv, target, args, kwargs):
     calls = []
@@ -93,7 +95,7 @@ def test_cli_serve_starts_uvicorn(config_file, monkeypatch):
     fake.run = lambda app, host, port: started.update(app=app, host=host, port=port)
     monkeypatch.setitem(sys.modules, "uvicorn", fake)
     cli.main(["--config", str(config_file), "serve", "--port", "9999"])
-    assert started == {"app": "voc_reco.service:app", "host": "0.0.0.0", "port": 9999}
+    assert started == {"app": "voc_reco.app.service:app", "host": "0.0.0.0", "port": 9999}
 
 
 def test_cli_rejects_an_invalid_config(config_file, cfg):
@@ -107,7 +109,7 @@ def test_cli_rejects_an_invalid_config(config_file, cfg):
 
 @pytest.fixture
 def healthy(cfg, monkeypatch):
-    from voc_reco import embed, llm, rerank, store
+    from voc_reco.clients import embed, llm, rerank, store
     cfg["source"]["file"] = "voc.csv"                          # skip the MySQL check
     cfg["llm"].update(server="vllm", model="LLM_MODEL_NAME")
 

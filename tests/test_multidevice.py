@@ -2,9 +2,9 @@
 import pandas as pd
 import pytest
 
-from voc_reco import customer_steps as cs
-from voc_reco import workspace as ws
-from voc_reco.offline.playbook import build
+from voc_reco.core import customer_steps as cs
+from voc_reco.core import workspace as ws
+from voc_reco.core.playbook import build
 from voc_reco.online.classifier import CauseClassifier, codes_by_product, restrict_taxonomy
 from voc_reco.online.recommender import Recommender
 

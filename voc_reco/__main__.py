@@ -1,3 +1,3 @@
-from .cli import main
+from voc_reco.app.cli import main
 
 main()

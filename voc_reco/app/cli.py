@@ -2,7 +2,7 @@
 import argparse
 import logging
 
-from . import config
+from voc_reco import config
 
 
 def main(argv=None):
@@ -59,78 +59,78 @@ def main(argv=None):
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     config.load(args.config)
-    from .config import CFG
+    from voc_reco.config import CFG
 
     if args.cmd == "doctor":
-        from .doctor import run
+        from voc_reco.app.doctor import run
         run()
     elif args.cmd == "extract":
-        from .offline.extract import run
+        from voc_reco.offline.extract import run
         run()
     elif args.cmd == "cluster":
-        from .offline.cluster import run
+        from voc_reco.offline.cluster import run
         run(args.field, args.min_size)
     elif args.cmd == "name":
-        from .offline.name import run
+        from voc_reco.offline.name import run
         run(args.field)
     elif args.cmd == "apply-taxonomy":
-        from .offline.apply_taxonomy import run
+        from voc_reco.offline.apply_taxonomy import run
         run(args.field, args.src)
     elif args.cmd == "label":
-        from .offline.label import run
+        from voc_reco.offline.label import run
         run(args.field, args.force)
     elif args.cmd == "check-taxonomy":
-        from .offline.check import run
+        from voc_reco.offline.check import run
         run(args.field)
     elif args.cmd == "summarize":
-        from .offline.summarize import run
+        from voc_reco.offline.summarize import run
         run()
     elif args.cmd == "playbook":
-        from .offline.playbook import run
+        from voc_reco.offline.playbook import run
         run()
     elif args.cmd == "customer-steps-template":
-        from .customer_steps import write_template
+        from voc_reco.core.customer_steps import write_template
         write_template(args.min_rows)
     elif args.cmd == "train-classifier":
-        from .offline.train_classifier import run
+        from voc_reco.offline.train_classifier import run
         run("all" if args.all else "train")
     elif args.cmd == "index":
-        from .offline.index import run
+        from voc_reco.offline.index import run
         run(recreate=not args.keep)
     elif args.cmd == "evaluate":
-        from .evaluate import run
+        from voc_reco.evaluation.evaluate import run
         run(args.split, args.n, args.old_rag_file)
     elif args.cmd == "review-replies":
-        from .evaluate import review_replies
+        from voc_reco.evaluation.evaluate import review_replies
         review_replies(args.split, args.n)
     elif args.cmd == "judge":
-        from .judge import run
+        from voc_reco.evaluation.judge import run
         run(args.split, args.n)
     elif args.cmd == "judge-agreement":
-        from .judge import agreement
+        from voc_reco.evaluation.judge import agreement
         agreement(args.file)
     elif args.cmd == "compare":
-        from .compare import run
+        from voc_reco.evaluation.compare import run
         run(args.split, args.n, judge=not args.no_judge)
     elif args.cmd == "publish":
-        from .offline.publish import run
+        from voc_reco.offline.publish import run
         run()
     elif args.cmd == "weekly":
-        from .offline import extract, index, label, playbook, publish, summarize
+        from voc_reco.offline import extract, index, label, playbook, publish, summarize
         extract.run()
         label.run("cause")
         label.run("resolution")
         summarize.run()
         playbook.run()
         if (CFG.get("trained_classifier") or {}).get("enabled"):
-            from .offline import train_classifier
+            from voc_reco.offline import train_classifier
             train_classifier.run("all")
         index.run(recreate=False)
         publish.run()
     elif args.cmd == "serve":
         import uvicorn
         s = CFG["service"]
-        uvicorn.run("voc_reco.service:app", host=s.get("host", "0.0.0.0"), port=args.port or s.get("port", 8090))
+        uvicorn.run("voc_reco.app.service:app", host=s.get("host", "0.0.0.0"), port=args.port or s.get("port", 8090))
 
 
 if __name__ == "__main__":

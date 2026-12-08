@@ -5,10 +5,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from voc_reco import trained as trained_mod
-from voc_reco.evaluate import tune_weights
+from voc_reco.online import trained_model as trained_mod
+from voc_reco.evaluation.evaluate import tune_weights
 from voc_reco.online.classifier import CauseClassifier, combine, signal_weights
-from voc_reco.trained import TrainedCauseModel, load_for, model_path, topk_accuracy, train
+from voc_reco.offline.train_classifier import topk_accuracy, train
+from voc_reco.online.trained_model import TrainedCauseModel, load_for, model_path
 
 TAX = pd.DataFrame({"code": ["C_ZIGBEE", "C_LOGIN", "C_ROUTINE", "CAUSE_UNKNOWN", "CAUSE_OTHER"],
                     "category": ["PROTOCOL", "ACCOUNT", "AUTOMATION", "GENERAL", "GENERAL"],
@@ -150,11 +151,11 @@ def test_load_for_respects_enabled_and_scope(cfg, monkeypatch):
 
 def test_train_classifier_command(cfg, monkeypatch):
     pytest.importorskip("pyarrow")
-    from voc_reco import workspace as ws
+    from voc_reco.core import workspace as ws
     from voc_reco.offline import train_classifier
 
     ws.write(pd.concat([training_rows(), training_rows(5, "valid")], ignore_index=True), ws.MASTER)
-    monkeypatch.setattr(trained_mod, "embed", fake_embed)
+    monkeypatch.setattr(train_classifier, "embed", fake_embed)
     model = train_classifier.run("train")
     assert model.meta["scope"] == "train" and model.meta["valid_rows"] == 15 and model.meta["valid_top1"] > 0.9
     assert model_path("train").exists()

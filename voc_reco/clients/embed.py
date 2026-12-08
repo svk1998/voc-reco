@@ -2,8 +2,8 @@
 import numpy as np
 from tqdm import tqdm
 
-from .config import CFG
-from .net import post_json
+from voc_reco.config import CFG
+from voc_reco.clients.net import post_json
 
 
 def _call(batch):
