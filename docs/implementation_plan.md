@@ -180,6 +180,8 @@ voc-reco/
   tests/                mirrors voc_reco/; fakes for every server, Qdrant in memory, SQLite for MySQL
 ```
 
+The layers import only downwards: app → online, offline, evaluation → core → clients → config. The live service (`online/`) never imports the batch pipeline (`offline/`), and `tests/test_layers.py` enforces the rule.
+
 ## 4. Phase 1 – Extract and clean
 
 `python -m voc_reco extract` reads the source query, writes `data_profile.xlsx`, cleans every text column, masks PII and groups near-duplicates. Expect 1–2 days, mostly filling the product and market alias maps from the profile. Code: `voc_reco/offline/extract.py`, `voc_reco/core/text.py`.
