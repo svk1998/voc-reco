@@ -13,6 +13,14 @@ VoC history. It runs on in-house infrastructure only:
 
 The existing VoC system calls `POST /recommend` and `POST /feedback`. Nothing else in it changes.
 
+## Aligning with the existing system (Codex)
+
+`AGENTS.md` describes the code and the rules every change must keep; Codex reads it
+automatically. `docs/codex_alignment_prompt.md` is a ready prompt: put `Frontend/`, `backend/`
+and `voc-reco/` in one workspace, start Codex there, paste the prompt. Codex inspects the real
+VoC schema, cause/resolution format, vector DB, model servers and existing recommendation and
+search endpoints, stops with a findings report, then adapts voc-reco after your go-ahead.
+
 ## Setup (office PC)
 
 ```bat
