@@ -13,6 +13,12 @@ VoC history. It runs on in-house infrastructure only:
 
 The existing VoC system calls `POST /recommend` and `POST /feedback`. Nothing else in it changes.
 
+## Implementation plan
+
+`docs/implementation_plan.md` explains the whole approach phase by phase: architecture, data,
+taxonomy without experts, labeling checks, playbook, retrieval, classification, customer replies,
+evaluation (including the old RAG comparison and the Qwen judge), rollout, timeline and pitfalls.
+
 ## Aligning with the existing system (Codex)
 
 `AGENTS.md` describes the code and the rules every change must keep; Codex reads it
