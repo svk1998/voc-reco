@@ -4,7 +4,7 @@ Last updated 2026-12-08. The code in this repository is the source of truth; thi
 
 ## 1. Overview
 
-For each new VoC (product, market, text, device context), a separate recommendation service returns the 3 most likely causes, up to 3 resolutions with steps, supporting past cases, a confidence flag, and a draft reply to the customer. The software quality team runs the system; only the reply reaches the customer. Everything runs in-house: Qwen3.6 35B on vLLM or Ollama, an embedding model on Ollama, a reranker on vLLM, Qdrant and MySQL. The code is this repository (`voc-reco`); this plan explains what each part does and in which order to run it.
+For each new VoC (product, market, text, device context), a separate recommendation service returns the 3 most likely causes, up to 3 resolutions with steps, supporting past cases, a confidence flag, and a draft reply to the customer. Your team runs the system; only the reply reaches the customer. Everything runs in-house: a Qwen LLM on vLLM or Ollama, an embedding model on Ollama, a reranker on vLLM, Qdrant and MySQL. The code is this repository (`voc-reco`); this plan explains what each part does and in which order to run it.
 
 ```text
 The playbook picks the fix; Qwen and Qdrant supply language and evidence
@@ -113,7 +113,7 @@ The service uses only servers you already run. One `config.yaml` holds every hos
 
 | Part | Server | Endpoint used | Notes |
 | --- | --- | --- | --- |
-| LLM: Qwen3.6 35B | vLLM or Ollama | vLLM `/v1/chat/completions`; Ollama `/api/chat` | `doctor` detects which one; set `llm.server` |
+| LLM: Qwen | vLLM or Ollama | vLLM `/v1/chat/completions`; Ollama `/api/chat` | `doctor` detects which one; set `llm.server` |
 | Embeddings | Ollama | `/api/embed` | Same model for indexing and queries; vectors normalized in code |
 | Reranker | vLLM | `/v1/rerank` | Can be switched off with `reranker.enabled: false` |
 | Vector search | Qdrant ≥ 1.10 | Query API, prefetch + RRF fusion | New collection `reco_voc_cases`; existing collections untouched |
@@ -152,7 +152,7 @@ source:
   columns: {source_id: id, created_at: created_at, product: product, market: country,
             voc_text: voc_text, cause_text: cause, resolution_text: resolution}
   context_columns: {device_type: device_type, app_version: app_version, os: os_type, model: model_name}
-llm:       {server: vllm, base_url: http://LLM_HOST:8000, model: Qwen3.6-35B}
+llm:       {server: vllm, base_url: http://LLM_HOST:8000, model: LLM_MODEL_NAME}
 embedding: {server: ollama, base_url: http://EMB_HOST:11434, model: bge-m3}
 reranker:  {base_url: http://RERANK_HOST:8001, model: BAAI/bge-reranker-v2-m3}
 qdrant:    {url: http://QDRANT_HOST:6333, collection: reco_voc_cases}
