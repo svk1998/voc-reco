@@ -1,0 +1,165 @@
+# Copy this file to config.yaml and edit hosts, model names and column names.
+# ${NAME} values are read from environment variables.
+
+work_dir: work                     # intermediate files, review sheets, evaluation output
+
+domain:
+  name: Connected devices
+  # Used in every prompt. Edit it to match what your VoC covers.
+  description: >
+    Customer feedback submitted through a smart home app. It can be about the app itself
+    (Android and iOS), hubs, Wi-Fi, Zigbee, Z-Wave, Matter and Thread devices, home appliances
+    (washers, dryers, refrigerators, air conditioners, ovens, robot vacuums), TVs and audio
+    devices, phones, tablets and wearables, or third-party devices connected to the app.
+    The product field tells which device the complaint is about.
+  cause_areas: [ONBOARDING, CONNECTIVITY, APP, ACCOUNT, AUTOMATION, NOTIFICATION, INTEGRATION,
+                FIRMWARE, SERVER, HUB, PROTOCOL, DEVICE_FUNCTION, HARDWARE, PERFORMANCE,
+                COMPATIBILITY, ENERGY, LOCATION, USER]
+  resolution_actions: [GUIDE, RESET, REPAIR, UPDATE, REINSTALL, CONFIG, SERVER_FIX, SERVICE_VISIT,
+                       THIRD_PARTY_SUPPORT, ESCALATE, REPLACE, NO_ACTION]
+
+mysql:
+  url: mysql+pymysql://USER:${MYSQL_PASSWORD}@DB_HOST:3306/DB_NAME?charset=utf8mb4
+
+source:
+  # Either a SELECT returning one row per VoC, or a CSV/Excel file (for testing).
+  file: ""                         # e.g. data/voc_sample.xlsx; leave empty to use the query
+  query: >
+    SELECT id, created_at, product, country, voc_text, cause, resolution,
+           device_type, app_version, os_type, model_name
+    FROM voc_table
+    WHERE created_at >= '2025-01-01'
+  columns:                         # standard name: column name in the query result
+    source_id: id
+    created_at: created_at         # leave empty if you only have a year column
+    year: ""                       # set if there is a year column instead of created_at
+    product: product
+    market: country
+    voc_text: voc_text
+    cause_text: cause
+    resolution_text: resolution
+  context_columns:                 # optional device/app fields; shown to the LLM and stored in Qdrant
+    device_type: device_type
+    app_version: app_version
+    os: os_type
+    model: model_name
+  product_alias: {}                # lowercase variant: canonical (lowercase), e.g. "home app": "mobile app"
+  market_alias: {}                 # e.g. "korea": "kr", "south korea": "kr"
+
+extract:
+  near_dup_threshold: 0.97         # cosine; set to null to skip near-duplicate grouping
+
+llm:
+  server: vllm                     # vllm | ollama  (python -m voc_reco doctor tells you which)
+  base_url: http://LLM_HOST:8000   # vLLM usually :8000, Ollama :11434
+  model: Qwen3.6-35B               # exact name from /v1/models (vLLM) or `ollama list`
+  api_key: ""                      # only if vLLM was started with --api-key
+  temperature: 0.1
+  max_tokens: 4096
+  context_length: 32768            # Ollama num_ctx; Ollama's default is small and truncates silently
+  disable_thinking: true           # Qwen3 thinking mode off for JSON tasks
+  json_mode: schema                # schema (enforced JSON schema) | object | none
+  timeout_s: 300
+  concurrency: 4                   # parallel requests in offline batch jobs
+
+embedding:
+  server: ollama                   # ollama | openai (OpenAI-compatible /v1/embeddings)
+  base_url: http://EMB_HOST:11434
+  model: bge-m3                    # exact name from `ollama list`
+  batch_size: 64
+  doc_prefix: ""                   # e.g. "passage: " for e5 models
+  query_prefix: ""                 # e.g. "query: " for e5 models
+
+reranker:
+  enabled: true
+  base_url: http://RERANK_HOST:8001   # vLLM serving the reranker model
+  model: BAAI/bge-reranker-v2-m3      # exact name from /v1/models
+  api_key: ""
+
+qdrant:
+  url: http://QDRANT_HOST:6333
+  api_key: ""
+  collection: reco_voc_cases       # NEW collection; your existing VoC collection is not touched
+
+taxonomy:
+  target_clusters: [40, 200]       # cluster count range accepted by `cluster`
+  min_rows_per_code: 10
+  label_batch_size: 10             # texts per labeling call
+  check_sample: 300                # texts re-labeled for the agreement check
+  js_merge: 0.15                   # merge causes whose resolution mix is this similar (0..1)
+  broad_top_share: 0.30            # cause is "broad" if its top resolution covers less than this
+
+split:
+  valid_from: "2026-07-01"         # used when created_at exists
+  test_from: "2026-09-01"
+  valid_frac: 0.15                 # used when only the year is known (fractions of the latest year)
+  test_frac: 0.25
+
+playbook:
+  year_weight: {2025: 0.5, 2026: 1.0}
+  default_weight: 1.0              # years not listed above
+  min_support: 10
+  min_share: 0.05
+
+retrieval:
+  k_dense: 200
+  k_sparse: 200
+  k_rerank: 30
+  k_final: 15
+
+classify:
+  use_llm: true                    # false = trained classifier + neighbour vote only (no Qwen call to classify)
+  # Weights of the signals that are available; they are rescaled to sum to 1,
+  # so w_clf has no effect while the trained classifier is disabled.
+  w_llm: 0.6
+  w_knn: 0.4
+  w_clf: 0.3
+  unknown_conf: 0.45               # top score below this -> possible new issue
+  unknown_sim: 0.55                # best cosine to any past VoC below this -> possible new issue
+  max_codes_in_prompt: 150
+
+reply:                             # the customer-facing answer
+  enabled: true
+  auto_send: false                 # false = every reply is a draft for review (needs_review: true)
+  language: auto                   # auto = the customer's language; or a fixed one, e.g. English
+  market_language: {}              # optional per market, e.g. {kr: Korean, us: English}
+  max_words: 180
+  signoff: "Customer Support Team"
+  allowed_urls: []                 # links a reply may contain, e.g. official help pages (prefix match)
+  forbidden_words: [refund, compensation, guarantee, guaranteed, free replacement, lawsuit, 환불, 보상]
+
+compare:                           # `compare` command: A old RAG, B old search + playbook, C new RAG + playbook
+  # Placeholders in body values: {voc_text} {voc_id} {product} {market} {created_at} {top_k} {summary}
+  # A value that is exactly one placeholder keeps its type (e.g. top_k stays a number).
+  old_rag:                         # your current recommendation endpoint (leave url empty to skip variant A)
+    url: ""                        # e.g. http://OLD_HOST:8080/api/recommend
+    method: POST                   # POST sends body as JSON; GET sends it as query parameters
+    headers: {}                    # e.g. {Authorization: "Bearer ${OLD_RAG_TOKEN}"}
+    body: {query: "{voc_text}", product: "{product}", market: "{market}"}
+    answer_path: answer            # dotted path to the recommendation text in the reply, e.g. data.answer
+    timeout_s: 120
+  old_search:                      # your current VoC search endpoint (leave url empty to skip variant B)
+    url: ""                        # e.g. http://OLD_HOST:8080/api/search
+    method: POST
+    headers: {}
+    body: {query: "{voc_text}", top_k: "{top_k}"}
+    hits_path: results             # dotted path to the list of hits
+    id_field: voc_id               # hit field with the source VoC id (same id as source.columns.source_id)
+    text_field: voc_text           # used to match a hit to voc_master when it has no id
+    score_field: score
+    score_is_cosine: false         # true only if the score is a 0-1 cosine (then it feeds the new-issue flag)
+    timeout_s: 60
+  leak_similarity: 0.95            # old RAG answer this close to the reference = probably retrieved the test VoC itself
+
+trained_classifier:                # OPTIONAL third signal: logistic regression on summary embeddings
+  enabled: false                   # true after `train-classifier` and an evaluation that shows it helps
+  dir: models                      # inside work_dir: cause_clf_train.joblib (evaluation), cause_clf_all.joblib (service)
+  categorical: [product, market, device_type, os]   # one-hot features next to the embedding
+  min_rows_per_code: 10            # codes with fewer training rows are left out of the model
+  C: 1.0                           # inverse regularization strength
+
+service:
+  host: 0.0.0.0
+  port: 8090
+  taxonomy_source: mysql           # mysql | work  (where the service loads taxonomy and playbook)
+  log_predictions: true
