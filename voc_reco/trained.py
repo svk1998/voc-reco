@@ -5,7 +5,9 @@ Two model files live in work_dir/<trained_classifier.dir>:
   cause_clf_all.joblib    trained on all labeled rows; used by the service
 """
 import logging
+import os
 from datetime import datetime
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -56,8 +58,12 @@ class TrainedCauseModel:
         return self.predict_many(embed([summary], progress=False), row, top)[0]
 
     def save(self, path):
+        """Atomic: the service never loads a half-written model."""
+        path = Path(path)
+        tmp = ws.atomic_target(path)
         joblib.dump({"model": self.model, "encoder": self.encoder, "categorical": self.categorical,
-                     "meta": self.meta}, path)
+                     "meta": self.meta}, tmp)
+        os.replace(tmp, path)
 
     @classmethod
     def load(cls, path):

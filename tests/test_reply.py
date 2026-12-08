@@ -106,11 +106,11 @@ def test_recommender_returns_customer_reply(cfg):
 
     out = Recommender(cause_tax, res_tax, pb, Retr(), llm_fn=llm, summarize_fn=lambda v, c: "s").recommend(
         "My Zigbee sensor is offline", "hub", "kr")
-    reply = out["customer_reply"]
-    assert reply["text"] == GOOD and reply["used_resolutions"] == ["RES_REPAIR_DEVICE"]
-    assert reply["needs_review"] and reply["review_reasons"] == ["auto-send is off"]
+    reply = out.customer_reply
+    assert reply.text == GOOD and reply.used_resolutions == ["RES_REPAIR_DEVICE"]
+    assert reply.needs_review and reply.review_reasons == ["auto-send is off"]
 
     cfg["reply"]["enabled"] = False
     out = Recommender(cause_tax, res_tax, pb, Retr(), llm_fn=llm, summarize_fn=lambda v, c: "s").recommend(
         "My Zigbee sensor is offline", "hub", "kr")
-    assert out["customer_reply"] is None
+    assert out.customer_reply is None

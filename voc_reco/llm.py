@@ -33,12 +33,12 @@ def parse_json(text):
         return json.loads(text)
     except json.JSONDecodeError:
         match = re.search(r"\{.*\}|\[.*\]", text, re.S)
-        if not match:
-            raise LLMError(f"no JSON in reply: {text[:200]!r}")
-        try:
-            return json.loads(match.group(0))
-        except json.JSONDecodeError as e:
-            raise LLMError(f"invalid JSON: {e}; reply starts {text[:200]!r}")
+    if not match:
+        raise LLMError(f"no JSON in reply: {text[:200]!r}")
+    try:
+        return json.loads(match.group(0))
+    except json.JSONDecodeError as e:
+        raise LLMError(f"invalid JSON: {e}; reply starts {text[:200]!r}") from e
 
 
 def chat(prompt, schema=None, system=None, max_tokens=None):

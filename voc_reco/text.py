@@ -52,6 +52,15 @@ def context_fields():
     return [k for k, v in (CFG["source"].get("context_columns") or {}).items() if v]
 
 
+def _filled(value):
+    return value is not None and value != "" and not (isinstance(value, float) and pd.isna(value))
+
+
+def row_context(row) -> dict:
+    """The configured context fields of a master-table row (dict), leaving out empty values."""
+    return {k: row.get(k) for k in context_fields() if _filled(row.get(k))}
+
+
 def context_str(ctx: dict) -> str:
     parts = [f"{k}={v}" for k, v in (ctx or {}).items() if v not in (None, "") and not (isinstance(v, float) and pd.isna(v))]
     return ", ".join(parts)

@@ -95,10 +95,10 @@ def test_recommender_end_to_end_with_fakes():
                        llm_fn=fake_llm, summarize_fn=lambda voc, ctx: "Issue: Zigbee sensor offline.")
     out = reco.recommend("Hello, my Zigbee sensor shows offline since the hub update. Thanks", "HUB", "KR",
                          {"device_type": "Smart Hub"})
-    assert out["causes"][0]["code"] == "CAUSE_ZIGBEE_PAIRING_LOST"
-    assert [r["resolution_code"] for r in out["recommendations"]] == ["RES_REPAIR_DEVICE"]
-    assert out["recommendations"][0]["playbook_level"] == "cause_code+product+market"
-    assert out["confidence"] == "high" and not out["escalate"] and len(out["evidence"]) == 3
+    assert out.causes[0].code == "CAUSE_ZIGBEE_PAIRING_LOST"
+    assert [r.resolution_code for r in out.recommendations] == ["RES_REPAIR_DEVICE"]
+    assert out.recommendations[0].playbook_level == "cause_code+product+market"
+    assert out.confidence == "high" and not out.escalate and len(out.evidence) == 3
 
 
 def test_recommender_uses_playbook_when_compose_fails():
@@ -110,8 +110,8 @@ def test_recommender_uses_playbook_when_compose_fails():
     reco = Recommender(CAUSE_TAX, RES_TAX, make_playbook(), FakeRetriever(["CAUSE_ZIGBEE_PAIRING_LOST"] * 4),
                        llm_fn=fake_llm, summarize_fn=lambda voc, ctx: "s")
     out = reco.recommend("sensor offline", "hub", "kr")
-    assert out["recommendations"][0]["resolution_code"] == "RES_REPAIR_DEVICE"
-    assert out["recommendations"][0]["steps"] == ["Remove device", "Reset device", "Add device again"]
+    assert out.recommendations[0].resolution_code == "RES_REPAIR_DEVICE"
+    assert out.recommendations[0].steps == ["Remove device", "Reset device", "Add device again"]
 
 
 def test_new_issue_escalates():
@@ -121,7 +121,7 @@ def test_new_issue_escalates():
     reco = Recommender(CAUSE_TAX, RES_TAX, make_playbook(), FakeRetriever(["CAUSE_UNKNOWN"], best_sim=0.3),
                        llm_fn=fake_llm, summarize_fn=lambda voc, ctx: "s")
     out = reco.recommend("strange new thing", "hub", "kr")
-    assert out["new_issue"] and out["escalate"] and out["confidence"] == "low"
+    assert out.new_issue and out.escalate and out.confidence == "low"
 
 
 @pytest.mark.parametrize("score,level,new,expected", [

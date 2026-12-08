@@ -30,10 +30,11 @@ def test_judge_one_survives_llm_failure(cfg):
 
 
 def test_candidate_text_prefers_customer_reply():
-    assert candidate_text({"customer_reply": {"text": "Hi, please re-pair."}}) == ("Hi, please re-pair.", "customer_reply")
-    rec = {"customer_reply": None, "recommendations": [{"title": "Re-pair", "steps": ["Remove", "Add"]}]}
+    base = {"causes": [], "recommendations": [], "confidence": "high"}
+    assert candidate_text({**base, "customer_reply": {"text": "Hi, please re-pair."}}) ==         ("Hi, please re-pair.", "customer_reply")
+    rec = {**base, "recommendations": [{"resolution_code": "RES_REPAIR", "title": "Re-pair", "steps": ["Remove", "Add"]}]}
     assert candidate_text(rec) == ("Re-pair: Remove; Add", "internal_recommendation")
-    assert candidate_text({"recommendations": []}) == ("", "none")
+    assert candidate_text(base) == ("", "none")
 
 
 def test_summarize_verdicts_excludes_no_fix_references():

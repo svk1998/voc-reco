@@ -19,13 +19,15 @@ from tqdm import tqdm
 from . import taxonomy as tx
 from . import workspace as ws
 from .config import CFG
+from .contracts import as_result, require_columns
 from .offline import playbook as pbk
 from .offline.label import label_texts
 from .online.classifier import CauseClassifier, combine
 from .online.retriever import Retriever
-from .text import context_fields
+from .text import row_context
 from .trained import load_for
-from .customer_steps import load as load_steps
+
+EVAL_COLUMNS = ["voc_id", "split", "product", "market", "voc_clean", "voc_summary", "cause_code", "resolution_code"]
 
 log = logging.getLogger(__name__)
 
@@ -35,13 +37,12 @@ def hit(pred, gold):
 
 
 def evaluate_row(r, retriever, clf, pb, baseline):
-    ctx = {k: r.get(k) for k in context_fields() if r.get(k)}
     neigh, best_sim = retriever.search(r["voc_summary"], r["voc_clean"], r["product"], r["market"])
-    out = clf.classify(r["voc_clean"], r["voc_summary"], r["product"], r["market"], ctx, neigh, best_sim)
+    out = clf.classify(r["voc_clean"], r["voc_summary"], r["product"], r["market"], row_context(r), neigh, best_sim)
     causes = [c["code"] for c in out["causes"]]
     knn_causes = [c for c, _ in sorted(out["knn_scores"].items(), key=lambda kv: -kv[1])]
     clf_causes = [c for c, _ in sorted(out["clf_scores"].items(), key=lambda kv: -kv[1])]
-    gold_res = {x for x in (r["resolution_code"], r.get("resolution_code_2")) if isinstance(x, str) and x != tx.NEEDS_REVIEW}
+    gold_res = tx.gold_resolutions(r)
     res_b3 = pbk.resolutions_for(causes, pb, r["product"], r["market"])
     res_b2 = pbk.resolutions_for(knn_causes, pb, r["product"], r["market"])
     res_b1 = baseline(r["product"], r["market"])
@@ -97,34 +98,31 @@ def old_rag_score(path, master, res_tax):
     old["voc_id"] = old["voc_id"].astype(str)
     old = old.merge(master[["voc_id", "resolution_code", "resolution_code_2"]], on="voc_id")
     labels = label_texts(old["answer"].fillna("").astype(str).tolist(), "resolution", res_tax)
-    hits = []
-    for lab, r in zip(labels, old.itertuples()):
-        gold = {x for x in (r.resolution_code, r.resolution_code_2) if isinstance(x, str)}
-        hits.append(hit([lab["code"], lab["code_2"]], gold))
+    hits = [hit([lab["code"], lab["code_2"]], tx.gold_resolutions(r))
+            for lab, r in zip(labels, old.to_dict("records"))]
     return float(np.mean(hits)) if hits else None, len(hits)
 
 
-def review_replies(split="test", n=50):
+def review_replies(split="test", n=50, recommender=None):
     """Full pipeline (train-only playbook and index) on n VoCs -> Excel for reviewing customer replies."""
     from .online.recommender import Recommender
     m = ws.read(ws.MASTER)
-    train = m[m["split"] == "train"]
-    reco = Recommender(tx.load("cause"), tx.load("resolution"), pbk.build(train), Retriever(splits=("train",)),
-                       trained=load_for("evaluate"), customer_steps=load_steps("work"))
+    require_columns(m, ["voc_id", "split", "product", "market", "voc_text", "voc_clean", "resolution_text"],
+                    "review-replies")
+    reco = recommender or Recommender.for_evaluation(m)
     rows = m[(m["split"] == split) & m["voc_clean"].notna()]
     rows = rows.sample(min(n, len(rows)), random_state=1)
     out = []
     for r in tqdm(rows.to_dict("records"), desc="replies"):
-        ctx = {k: r.get(k) for k in context_fields() if r.get(k)}
-        res = reco.recommend(r["voc_text"], r["product"], r["market"], ctx)
-        reply = res["customer_reply"] or {}
+        res = as_result(reco.recommend(r["voc_text"], r["product"], r["market"], row_context(r)))
+        reply = res.customer_reply
         out.append({"voc_id": r["voc_id"], "product": r["product"], "market": r["market"], "voc_text": r["voc_text"],
                     "recorded_resolution": r["resolution_text"],
-                    "pred_cause": res["causes"][0]["code"] if res["causes"] else "",
-                    "pred_resolutions": ", ".join(x["resolution_code"] for x in res["recommendations"]),
-                    "confidence": res["confidence"], "new_issue": res["new_issue"],
-                    "reply": reply.get("text", ""), "needs_review": reply.get("needs_review"),
-                    "review_reasons": "; ".join(reply.get("review_reasons", [])),
+                    "pred_cause": res.causes[0].code if res.causes else "",
+                    "pred_resolutions": ", ".join(x.resolution_code for x in res.recommendations),
+                    "confidence": res.confidence, "new_issue": res.new_issue,
+                    "reply": reply.text if reply else "", "needs_review": reply.needs_review if reply else None,
+                    "review_reasons": "; ".join(reply.review_reasons) if reply else "",
                     "verdict (send / edit / reject)": "", "reviewer_comment": ""})
     path = ws.wpath(f"eval/reply_review_{split}_{datetime.now():%Y%m%d_%H%M}.xlsx")
     pd.DataFrame(out).to_excel(path, index=False)
@@ -132,14 +130,14 @@ def review_replies(split="test", n=50):
     return path
 
 
-def run(split="valid", n=300, old_rag_file=None):
-    m = ws.read(ws.MASTER)
+def run(split="valid", n=300, old_rag_file=None, retriever=None):
+    m = require_columns(ws.read(ws.MASTER), EVAL_COLUMNS, "evaluate")
     train = m[m["split"] == "train"]
     pb = pbk.build(train)
     baseline = pbk.product_market_baseline(train)
     trained = load_for("evaluate")                 # train-split model only; None when disabled
     clf = CauseClassifier(tx.load("cause"), trained=trained)
-    retriever = Retriever(splits=("train",))
+    retriever = retriever or Retriever(splits=("train",))
 
     rows = m[(m["split"] == split) & m["voc_summary"].notna() & m["cause_code"].notna()]
     rows = rows.sample(min(n, len(rows)), random_state=0)

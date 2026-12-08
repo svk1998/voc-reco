@@ -162,4 +162,6 @@ service:
   host: 0.0.0.0
   port: 8090
   taxonomy_source: mysql           # mysql | work  (where the service loads taxonomy and playbook)
-  log_predictions: true
+  log_predictions: true            # request (PII-masked) and response JSON -> reco_predictions
+  max_concurrent: 8                # recommendations running at once; more -> HTTP 503
+  request_timeout_s: 90            # per request; longer -> HTTP 504

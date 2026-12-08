@@ -27,6 +27,16 @@ def from_frame(df: pd.DataFrame) -> dict:
     return out
 
 
+def _optional_source_errors():
+    """Errors meaning "no usable steps table": missing file/table, unreadable sheet, wrong columns."""
+    errors = (OSError, ValueError, KeyError, AttributeError)
+    try:
+        from sqlalchemy.exc import SQLAlchemyError
+        return errors + (SQLAlchemyError,)
+    except ImportError:
+        return errors
+
+
 def load(source="work") -> dict:
     """(resolution_code, product or "") -> approved steps. Empty when nothing was provided."""
     try:
@@ -34,8 +44,8 @@ def load(source="work") -> dict:
             from . import db
             return from_frame(db.read_sql("SELECT resolution_code, product, customer_steps FROM reco_customer_steps"))
         return from_frame(ws.read(FILE)) if ws.exists(FILE) else {}
-    except Exception as e:                       # optional table: never block the service
-        log.warning("no product-specific customer steps loaded: %s", e)
+    except _optional_source_errors() as e:       # optional table: never block the service
+        log.warning("no product-specific customer steps loaded: %s: %s", type(e).__name__, e)
         return {}
 
 

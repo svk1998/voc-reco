@@ -25,6 +25,12 @@ COLUMNS = ["code", "category", "name", "definition", "include", "exclude",
            "standard_steps", "customer_steps", "owner_team", "n_rows", "taxonomy_version"]
 
 
+def gold_resolutions(row) -> set:
+    """The recorded resolution codes of a labeled row (dict): primary + optional second code."""
+    return {c for c in (row.get("resolution_code"), row.get("resolution_code_2"))
+            if isinstance(c, str) and c != NEEDS_REVIEW}
+
+
 def load(field, source="work") -> pd.DataFrame:
     if source == "mysql":
         from . import db

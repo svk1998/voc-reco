@@ -23,7 +23,8 @@ reranker on vLLM, Qdrant for search, MySQL for source data and results. Python >
 ```text
 voc_reco/
   cli.py              every command: python -m voc_reco <command>  (-h lists them)
-  config.py           loads config.yaml; ${ENV_VAR} expansion; CFG["section"]["key"]
+  config.py           loads and validates config.yaml; ${ENV_VAR} expansion; CFG["section"]["key"]
+  contracts.py        pydantic result contract (RecommendationResult, as_result) + require_columns
   workspace.py        file names inside work_dir (parquet / xlsx intermediates)
   net.py              HTTP POST with retries (LLM, embeddings, reranker)
   llm.py              Qwen client: vLLM /v1/chat/completions or Ollama /api/chat; JSON schemas
@@ -94,6 +95,12 @@ Split (train/valid/test) is assigned per `dup_group`, from created_at (or year),
    `tests/test_clients.py`). `pytest -q` must pass before every commit.
 10. **Optional features stay optional.** The trained classifier, product-specific steps,
     reranker and compare endpoints must keep working when disabled or not configured.
+11. **Typed boundaries.** `Recommender.recommend` returns a `contracts.RecommendationResult`;
+    code that reads results calls `as_result()`; steps reading the master table call
+    `require_columns()`. Change a field in `contracts.py` first, then its producers and readers.
+    Evaluation code builds its recommender with `Recommender.for_evaluation()`, never by hand.
+12. **Config is validated at load.** A new setting that code depends on gets a check in
+    `config.validate()` and a value in `config.example.yaml`.
 
 ## Commands
 
@@ -122,7 +129,9 @@ Main commands: `extract`, `cluster <field>`, `name <field>`, `apply-taxonomy <fi
 | Prompt wording | `prompts.py` only; keep JSON shapes in sync with `llm.py` schemas |
 | LLM server specifics | `llm.chat()`; config `llm.*` (`json_mode`, `disable_thinking`, `context_length`) |
 | Existing RAG / search endpoint formats | `compare.old_rag`, `compare.old_search` in config (body template + JSON paths) |
-| API contract with the backend | `service.py` models; keep `customer_reply` separate from internal fields |
+| API contract with the backend | `contracts.py` (result fields) and `service.py` (request models); keep `customer_reply` separate from internal fields |
+| Request limits | `service.max_concurrent`, `service.request_timeout_s`; `MAX_TEXT_CHARS` in `service.py` |
+| A new required setting | `config.validate()` + `config.example.yaml` + a case in `tests/test_contracts_config.py` |
 | New reco table or column | `sql/schema.sql` + `offline/publish.py` (+ the team's migration tool, if any) |
 
 ## Conventions
@@ -130,5 +139,12 @@ Main commands: `extract`, `cluster <field>`, `name <field>`, `apply-taxonomy <fi
 - Match the surrounding code: small functions, module docstring saying what the module does,
   `logging` (not print, except `doctor`), config through `CFG`, files through `workspace`.
 - Pure logic stays testable without servers: pass `llm_fn`, `embed_fn`, retrievers as arguments.
-- Keep pandas code compatible with pandas 1.5 and 2.x (tests run on both).
+- Avoid pandas APIs that differ between 1.5 and 2.x. The suite has been run on pandas 1.5 only;
+  run it on the version you install (`requirements.txt` asks for >= 2.0).
+- Network calls go through `net.request_json` (per-thread session, retries on network errors,
+  429 and 5xx only). Writes of cache or model files go through `workspace.write` /
+  `workspace.atomic_target` (temporary file + rename).
+- Catch the specific exceptions you expect. A broad `except Exception` is only acceptable at a
+  boundary that must keep going (API handler, per-row evaluation loop, doctor), and it must log
+  the exception type.
 - Commit messages: what changed and why, one topic per commit.

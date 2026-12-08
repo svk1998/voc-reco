@@ -1,4 +1,5 @@
 """File locations inside work_dir."""
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -51,10 +52,22 @@ def read(name) -> pd.DataFrame:
     return pd.read_parquet(p)
 
 
+def atomic_target(path: Path) -> Path:
+    """Temporary file next to `path` (same suffix, so writers pick the right format)."""
+    return path.with_name(f".{path.stem}.tmp{path.suffix}")
+
+
 def write(df, name):
+    """Write via a temporary file + rename, so a crash never leaves a half-written cache behind."""
     p = wpath(name)
-    if p.suffix == ".xlsx":
-        df.to_excel(p, index=False)
-    else:
-        df.to_parquet(p, index=False)
+    tmp = atomic_target(p)
+    try:
+        if p.suffix == ".xlsx":
+            df.to_excel(tmp, index=False)
+        else:
+            df.to_parquet(tmp, index=False)
+        os.replace(tmp, p)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
     return p

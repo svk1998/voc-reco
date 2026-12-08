@@ -236,6 +236,17 @@ POST /feedback
 A request makes several LLM calls and can take a few seconds. Request it when a VoC is created and
 store the result, rather than calling it while someone waits.
 
+| Status | Meaning |
+|---|---|
+| 200 | Result (validated against `contracts.RecommendResponse`) |
+| 422 | Invalid request, e.g. empty or over-long `voc_text` (limit 10,000 characters) |
+| 502 | An LLM, embedding or reranker call failed |
+| 503 | Service still loading, or `service.max_concurrent` requests already running |
+| 504 | The request took longer than `service.request_timeout_s` |
+| 500 | Unexpected error (details only in the service log) |
+
+Text written to `reco_predictions` and `reco_feedback` is PII-masked first.
+
 ### Customer reply safety
 
 The reply is written only from approved `customer_steps`, then checked in code: no internal codes,
@@ -273,15 +284,18 @@ report, then adapts the service after your go-ahead.
 pytest -q
 ```
 
-The tests fake the LLM, embeddings, reranker and existing endpoints, and run Qdrant in memory, so
-they need no servers.
+The tests fake the LLM, embeddings, reranker and existing endpoints, run Qdrant in memory and use
+SQLite in place of MySQL, so they need no servers. They cover the pipeline steps, the service API
+(errors, time limit, concurrency cap, masking), the database code, the CLI, `doctor`, the config
+checks and every prompt template.
 
 ## Layout
 
 ```text
 voc_reco/
   cli.py               commands (python -m voc_reco -h)
-  config.py            config.yaml loader
+  config.py            config.yaml loader and validation
+  contracts.py         result contract (pydantic) and table column checks
   llm.py               LLM client (vLLM / Ollama), JSON schemas
   embed.py rerank.py   embeddings, reranker
   store.py sparse.py   Qdrant collection, BM25 sparse vectors

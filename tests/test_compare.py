@@ -82,8 +82,8 @@ class Reco:
         right = zig or self.good
         code = ("RES_REPAIR" if zig else "RES_RELOGIN") if right else "RES_REINSTALL"
         return {"recommendations": [{"resolution_code": code, "title": "t", "steps": []}],
-                "causes": [{"code": "C_ZIGBEE" if zig else ("C_LOGIN" if right else "C_APP")}],
-                "retrieved": [{"cause_code": "C_ZIGBEE" if zig else "C_LOGIN"}],
+                "causes": [{"code": "C_ZIGBEE" if zig else ("C_LOGIN" if right else "C_APP"), "score": 0.9}],
+                "retrieved": [{"voc_id": "T1", "cause_code": "C_ZIGBEE" if zig else "C_LOGIN"}],
                 "customer_reply": {"text": "Please re-pair the sensor." if zig else
                                    ("Please log in again." if right else "Please reinstall the app.")},
                 "confidence": "high"}

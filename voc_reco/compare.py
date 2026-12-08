@@ -19,16 +19,16 @@ from datetime import datetime
 
 import numpy as np
 import pandas as pd
-import requests
 from scipy.stats import binomtest
 from tqdm import tqdm
 
 from . import taxonomy as tx
 from . import workspace as ws
 from .config import CFG
-from .judge import judge_one, summarize_verdicts, candidate_text
-from .net import ServiceError
-from .text import clean_text, context_fields
+from .contracts import as_result, require_columns
+from .judge import candidate_text, judge_one, summarize_verdicts
+from .net import request_json
+from .text import clean_text, row_context
 
 log = logging.getLogger(__name__)
 NAMES = {"A": "Old RAG", "B": "Old RAG + Playbook", "C": "Revised RAG + Playbook", "B1": "Product + market majority"}
@@ -75,21 +75,12 @@ def get_path(obj, path):
 def call_endpoint(c, values):
     """Returns (json reply, seconds)."""
     body = fill(c.get("body") or {}, values)
-    headers = c.get("headers") or {}
-    timeout = c.get("timeout_s", 60)
-    t0, last = time.time(), None
-    for attempt in range(3):
-        try:
-            if str(c.get("method", "POST")).upper() == "GET":
-                r = requests.get(c["url"], params=body, headers=headers, timeout=timeout)
-            else:
-                r = requests.post(c["url"], json=body, headers=headers, timeout=timeout)
-            r.raise_for_status()
-            return r.json(), time.time() - t0
-        except requests.RequestException as e:
-            last = e
-            time.sleep(2 ** attempt)
-    raise ServiceError(f"{c['url']} failed: {last}")
+    method = str(c.get("method", "POST")).upper()
+    t0 = time.time()
+    reply = request_json(method, c["url"], json_body=None if method == "GET" else body,
+                         params=body if method == "GET" else None, headers=c.get("headers") or {},
+                         timeout=c.get("timeout_s", 60), attempts=3)
+    return reply, time.time() - t0
 
 
 class OldRagClient:
@@ -179,20 +170,17 @@ def hits(codes, gold, k):
 
 # ---------- run ----------
 
-def build_variants(master, pb, cause_tax, res_tax, trained):
-    from .customer_steps import load as load_steps
+def build_variants(master, pb, cause_tax, res_tax):
+    """A (if configured), B (if configured) and C, sharing one playbook and taxonomy."""
     from .online.recommender import Recommender
-    from .online.retriever import Retriever
     c = CFG.get("compare") or {}
-    steps = load_steps("work")
+    shared = {"playbook": pb, "cause_tax": cause_tax, "res_tax": res_tax}
     variants = {}
     if (c.get("old_rag") or {}).get("url"):
         variants["A"] = OldRagClient(c["old_rag"])
     if (c.get("old_search") or {}).get("url"):
-        variants["B"] = Recommender(cause_tax, res_tax, pb, OldSearchRetriever(c["old_search"], master),
-                                    trained=trained, customer_steps=steps)
-    variants["C"] = Recommender(cause_tax, res_tax, pb, Retriever(splits=("train",)), trained=trained,
-                                customer_steps=steps)
+        variants["B"] = Recommender.for_evaluation(master, retriever=OldSearchRetriever(c["old_search"], master), **shared)
+    variants["C"] = Recommender.for_evaluation(master, **shared)
     return variants
 
 
@@ -200,17 +188,17 @@ def run(split="test", n=300, judge=True, variants=None, llm_fn=None, label_fn=No
     from .llm import chat_json
     from .offline import playbook as pbk
     from .offline.label import label_texts
-    from .trained import load_for
     llm_fn = llm_fn or chat_json
     label_fn = label_fn or label_texts
     if embed_fn is None:
         from .embed import embed as embed_fn
 
-    m = ws.read(ws.MASTER)
+    m = require_columns(ws.read(ws.MASTER), ["voc_id", "split", "product", "market", "voc_text", "voc_clean",
+                                             "resolution_clean", "resolution_code", "cause_code"], "compare")
     train = m[m["split"] == "train"]
     pb = pbk.build(train)
     cause_tax, res_tax = tx.load("cause"), tx.load("resolution")
-    variants = variants or build_variants(m, pb, cause_tax, res_tax, load_for("evaluate"))
+    variants = variants or build_variants(m, pb, cause_tax, res_tax)
     baseline = pbk.product_market_baseline(train)
     rows = m[(m["split"] == split) & m["voc_clean"].notna() & m["resolution_code"].notna()
              & (m["resolution_code"] != tx.NEEDS_REVIEW)]
@@ -218,11 +206,10 @@ def run(split="test", n=300, judge=True, variants=None, llm_fn=None, label_fn=No
     log.info("comparing %s on %d %s VoCs", ", ".join(NAMES[v] for v in variants), len(rows), split)
 
     def one(r):
-        gold = {x for x in (r["resolution_code"], r.get("resolution_code_2")) if isinstance(x, str) and x != tx.NEEDS_REVIEW}
-        ctx = {k: r.get(k) for k in context_fields() if r.get(k)}
+        ctx = row_context(r)
         out = {"voc_id": r["voc_id"], "product": r["product"], "market": r["market"], "voc": r["voc_clean"],
-               "reference": r["resolution_clean"], "gold_res": sorted(gold), "gold_cause": r.get("cause_code"),
-               "B1_codes": baseline(r["product"], r["market"])}
+               "reference": r["resolution_clean"], "gold_res": sorted(tx.gold_resolutions(r)),
+               "gold_cause": r.get("cause_code"), "B1_codes": baseline(r["product"], r["market"])}
         for name, v in variants.items():
             try:
                 if name == "A":
@@ -232,15 +219,16 @@ def run(split="test", n=300, judge=True, variants=None, llm_fn=None, label_fn=No
                     out["A_text"], out["A_latency"] = v.recommend(values)
                     continue
                 t0 = time.time()
-                res = v.recommend(r["voc_text"], r["product"], r["market"], ctx)
+                res = as_result(v.recommend(r["voc_text"], r["product"], r["market"], ctx))
                 out[f"{name}_latency"] = time.time() - t0
-                out[f"{name}_codes"] = [x["resolution_code"] for x in res["recommendations"]]
-                out[f"{name}_causes"] = [x["code"] for x in res["causes"]]
-                out[f"{name}_retrieved_causes"] = [x["cause_code"] for x in res.get("retrieved", [])]
+                out[f"{name}_codes"] = [x.resolution_code for x in res.recommendations]
+                out[f"{name}_causes"] = [x.code for x in res.causes]
+                out[f"{name}_retrieved_causes"] = [x.cause_code for x in res.retrieved]
                 out[f"{name}_text"] = candidate_text(res)[0]
-                out[f"{name}_confidence"] = res["confidence"]
+                out[f"{name}_confidence"] = res.confidence
             except Exception as e:                       # a failure counts as a miss and is reported
-                out[f"{name}_error"] = str(e)[:300]
+                log.warning("%s failed for %s: %s: %s", NAMES[name], r["voc_id"], type(e).__name__, e)
+                out[f"{name}_error"] = f"{type(e).__name__}: {e}"[:300]
         return out
 
     workers = CFG["llm"].get("concurrency", 4)

@@ -13,13 +13,13 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from . import taxonomy as tx
 from . import workspace as ws
 from .config import CFG
+from .contracts import RecommendationResult, as_result, require_columns
 from .llm import LLMError, chat_json
 from .net import ServiceError
 from .prompts import JUDGE
-from .text import context_fields
+from .text import row_context
 
 log = logging.getLogger(__name__)
 
@@ -54,13 +54,13 @@ def judge_one(voc, reference, candidate, product="", market="", llm_fn=chat_json
 
 def candidate_text(result):
     """The customer reply; if replies are disabled or empty, the internal steps of the top recommendation."""
-    reply = (result.get("customer_reply") or {}).get("text") or ""
+    result = as_result(result)
+    reply = result.customer_reply.text if result.customer_reply else ""
     if reply.strip():
         return reply, "customer_reply"
-    recs = result.get("recommendations") or []
-    if recs:
-        r = recs[0]
-        return f"{r.get('title', '')}: " + "; ".join(r.get("steps") or []), "internal_recommendation"
+    if result.recommendations:
+        r = result.recommendations[0]
+        return f"{r.title}: " + "; ".join(r.steps), "internal_recommendation"
     return "", "none"
 
 
@@ -79,40 +79,27 @@ def summarize_verdicts(df: pd.DataFrame) -> dict:
     }
 
 
-def build_recommender():
-    """Same setup as evaluate: playbook and search from train rows only."""
-    from .customer_steps import load as load_steps
-    from .offline import playbook as pbk
-    from .online.recommender import Recommender
-    from .online.retriever import Retriever
-    from .trained import load_for
-    m = ws.read(ws.MASTER)
-    return Recommender(tx.load("cause"), tx.load("resolution"), pbk.build(m[m["split"] == "train"]),
-                       Retriever(splits=("train",)), trained=load_for("evaluate"),
-                       customer_steps=load_steps("work"))
-
-
 def run(split="test", n=200, recommender=None, llm_fn=chat_json):
-    m = ws.read(ws.MASTER)
+    from .online.recommender import Recommender
+    m = require_columns(ws.read(ws.MASTER), ["voc_id", "split", "product", "market", "voc_text", "voc_clean",
+                                             "resolution_clean", "resolution_code"], "judge")
     rows = m[(m["split"] == split) & m["voc_clean"].notna() & m["resolution_clean"].notna()]
     rows = rows.sample(min(n, len(rows)), random_state=2)
-    reco = recommender or build_recommender()
+    reco = recommender or Recommender.for_evaluation(m)
 
     def one(r):
-        ctx = {k: r.get(k) for k in context_fields() if r.get(k)}
         try:
-            res = reco.recommend(r["voc_text"], r["product"], r["market"], ctx)
-        except Exception as e:                           # keep going; the row shows the error
-            log.warning("recommend failed for %s: %s", r["voc_id"], e)
-            res = {"causes": [], "recommendations": [], "confidence": "error", "new_issue": None}
+            res = as_result(reco.recommend(r["voc_text"], r["product"], r["market"], row_context(r)))
+        except Exception as e:                           # keep the run going; the row shows the failure
+            log.warning("recommend failed for %s: %s: %s", r["voc_id"], type(e).__name__, e)
+            res = RecommendationResult(causes=[], recommendations=[], confidence="error")
         cand, source = candidate_text(res)
         verdict = judge_one(r["voc_clean"], r["resolution_clean"], cand, r["product"], r["market"], llm_fn)
-        reply = res.get("customer_reply") or {}
         return {"voc_id": r["voc_id"], "product": r["product"], "market": r["market"], "voc": r["voc_clean"],
                 "reference (sent by support)": r["resolution_clean"], "candidate": cand, "candidate_source": source,
-                "confidence": res.get("confidence"), "new_issue": res.get("new_issue"),
-                "needs_review": reply.get("needs_review"),
-                "pred_resolutions": ", ".join(x["resolution_code"] for x in res.get("recommendations", [])),
+                "confidence": res.confidence, "new_issue": res.new_issue,
+                "needs_review": res.customer_reply.needs_review if res.customer_reply else None,
+                "pred_resolutions": ", ".join(x.resolution_code for x in res.recommendations),
                 "gold_resolution": r.get("resolution_code"), **verdict,
                 "unsafe": "; ".join(verdict["unsafe"]), "missing": "; ".join(verdict["missing"])}
 
