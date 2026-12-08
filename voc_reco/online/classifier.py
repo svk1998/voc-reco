@@ -3,10 +3,10 @@ and (optional) the trained classifier."""
 import numpy as np
 import pandas as pd
 
-from voc_reco.core import taxonomy as tx
-from voc_reco.config import CFG
 from voc_reco.clients.llm import LLMError, chat_json, classify_schema
 from voc_reco.clients.net import ServiceError
+from voc_reco.config import CFG
+from voc_reco.core import taxonomy as tx
 from voc_reco.core.prompts import CLASSIFY
 from voc_reco.core.text import context_str
 

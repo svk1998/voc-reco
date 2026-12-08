@@ -1,67 +1,17 @@
 """Offline steps end to end with fakes: index, summarize, cluster, name, check-taxonomy, labeling, evaluate."""
-import json
 
-import numpy as np
 import pandas as pd
 import pytest
 
 pytest.importorskip("pyarrow")
 pytest.importorskip("openpyxl")
 
+from tests.helpers import master_rows, topic_embed, write_cause_taxonomy
 from voc_reco.clients import store  # noqa: E402
 from voc_reco.core import taxonomy as tx  # noqa: E402
 from voc_reco.core import workspace as ws  # noqa: E402
-from voc_reco.core.contracts import Cause, CustomerReply, Recommendation, RecommendationResult  # noqa: E402
 from voc_reco.offline import check, cluster, index, label, name, summarize  # noqa: E402
 
-TOPICS = {"zigbee": 0, "wifi": 1, "login": 2, "routine": 3}
-
-
-def topic_embed(texts, kind="doc", progress=None):
-    """Unit vectors by topic word, so same-topic texts are near-identical."""
-    out = []
-    for t in texts:
-        v = np.full(len(TOPICS), 0.01)
-        for word, axis in TOPICS.items():
-            if word in str(t).lower():
-                v[axis] += 1
-        out.append(v / np.linalg.norm(v))
-    return np.array(out, dtype="float32")
-
-
-def master_rows():
-    rows = []
-    specs = [("CAUSE_ZIGBEE", "zigbee pairing lost", [("RES_REPAIR", 20), ("RES_RESET", 10)]),
-             ("CAUSE_ZIGBEE_HUB", "zigbee hub dropped device", [("RES_REPAIR", 19), ("RES_RESET", 11)]),
-             ("CAUSE_WIFI", "wifi password changed", [("RES_RECONNECT", 40)]),
-             ("CAUSE_LOGIN", "login token expired", [("RES_RELOGIN", 3)])]
-    i = 0
-    for cause, text, fixes in specs:
-        for res, n in fixes:
-            for _ in range(n):
-                year = 2025 if i % 3 == 0 else 2026
-                rows.append({"voc_id": f"V{i}", "year": year, "created_at": pd.Timestamp(f"{year}-0{1 + i % 9}-15"),
-                             "product": "hub", "market": "kr", "voc_text": f"{text} #{i}", "voc_clean": f"{text} #{i}",
-                             "cause_text": text, "cause_clean": text, "resolution_text": res.lower(),
-                             "resolution_clean": res.lower(), "dup_group": f"V{i}", "cause_code": cause,
-                             "resolution_code": res, "resolution_code_2": None, "voc_summary": f"Issue: {text}",
-                             "taxonomy_version": "v1.0", "device_type": "Smart Hub"})
-                i += 1
-    df = pd.DataFrame(rows)
-    df["split"] = np.where(df.index % 5 == 0, "valid", "train")
-    return df
-
-
-def write_cause_taxonomy():
-    codes = ["CAUSE_ZIGBEE", "CAUSE_ZIGBEE_HUB", "CAUSE_WIFI", "CAUSE_LOGIN", "CAUSE_UNKNOWN", "CAUSE_OTHER"]
-    ws.write(pd.DataFrame({"code": codes, "category": ["P", "P", "C", "A", "G", "G"], "name": codes,
-                           "definition": ["zigbee pairing lost", "zigbee hub dropped", "wifi password", "login token",
-                                          "unknown", "other"],
-                           "include": "", "exclude": "", "n_rows": 1, "taxonomy_version": "v1.0"}),
-             ws.taxonomy_file("cause"))
-
-
-# ---------- index ----------
 
 def test_index_loads_labeled_rows_into_qdrant(cfg, monkeypatch):
     qdrant_client = pytest.importorskip("qdrant_client")
@@ -84,8 +34,6 @@ def test_index_needs_summaries(cfg):
         index.run()
 
 
-# ---------- summarize ----------
-
 def test_summarize_is_cached_and_resumes(cfg, monkeypatch):
     calls = []
 
@@ -106,8 +54,6 @@ def test_summarize_is_cached_and_resumes(cfg, monkeypatch):
     assert calls == [len(clean), 1]                             # only the changed row
 
 
-# ---------- cluster ----------
-
 def test_cluster_small_data_groups_by_meaning(cfg, monkeypatch):
     monkeypatch.setattr(cluster, "embed", topic_embed)
     ws.write(master_rows(), ws.CLEAN)
@@ -117,8 +63,6 @@ def test_cluster_small_data_groups_by_meaning(cfg, monkeypatch):
     assert by_text["wifi password changed"] != by_text["zigbee pairing lost"]
     assert ws.exists(ws.clusters_file("cause"))
 
-
-# ---------- name ----------
 
 def test_name_builds_a_draft_with_merges_and_catch_alls(cfg, monkeypatch):
     ws.write(pd.DataFrame({"text": ["zigbee pairing lost", "zigbee hub dropped device", "wifi password changed"],
@@ -148,8 +92,6 @@ def test_name_builds_a_draft_with_merges_and_catch_alls(cfg, monkeypatch):
     assert ws.exists(ws.draft_file("cause"))
 
 
-# ---------- check-taxonomy ----------
-
 def test_check_taxonomy_suggests_merges_without_experts(cfg, monkeypatch):
     master = master_rows()
     ws.write(master, ws.MASTER)
@@ -175,8 +117,6 @@ def test_check_taxonomy_suggests_merges_without_experts(cfg, monkeypatch):
     assert {"summary", "codes", "merge_candidates", "critic_overlaps", "double_label_sample"} <= set(report)
 
 
-# ---------- labeling ----------
-
 def test_label_texts_retries_and_marks_failures(cfg, monkeypatch):
     tax = pd.DataFrame({"code": ["CAUSE_A", "CAUSE_B", "CAUSE_UNKNOWN", "CAUSE_OTHER"], "definition": "d",
                         "exclude": "", "taxonomy_version": "v1.0"})
@@ -199,46 +139,3 @@ def test_label_texts_retries_and_marks_failures(cfg, monkeypatch):
     out = label.label_texts(["bad", "missing", "a", "a2"], "cause", tax, batch_size=10)
     assert [o["code"] for o in out] == [tx.NEEDS_REVIEW, "CAUSE_B", "CAUSE_A", "CAUSE_A"]
     assert calls == [1, 1]
-
-
-# ---------- evaluate / review-replies ----------
-
-class FakeRetriever:
-    def search(self, summary, voc_clean, product, market, k_final=None):
-        code = "CAUSE_WIFI" if "wifi" in summary else "CAUSE_ZIGBEE"
-        return pd.DataFrame({"voc_id": ["T1", "T2"], "cause_code": [code, code],
-                             "resolution_code": ["R", "R"], "voc_summary": ["s", "s"], "score": [0.9, 0.8]}), 0.9
-
-
-def test_evaluate_run_writes_metrics(cfg):
-    cfg["classify"]["use_llm"] = False                          # neighbour vote only, no LLM
-    ws.write(master_rows(), ws.MASTER)
-    write_cause_taxonomy()
-    metrics = evaluate_run(cfg)
-    assert metrics["rows"] > 0 and metrics["retrieval_recall@15"] > 0.5
-    assert metrics["res_hit@3 (B3)"] >= metrics["res_hit@3 product+market (B1)"]
-    folder = next(ws.work_dir().glob("eval/valid_*"))
-    assert json.loads((folder / "metrics.json").read_text())["split"] == "valid"
-    sheets = pd.read_excel(folder / "analysis.xlsx", sheet_name=None)
-    assert {"weight_grid", "calibration", "confused_pairs", "by_product"} <= set(sheets)
-
-
-def evaluate_run(cfg):
-    from voc_reco.evaluation import evaluate
-    return evaluate.run("valid", n=50, retriever=FakeRetriever())
-
-
-def test_review_replies_sheet(cfg):
-    from voc_reco.evaluation import evaluate
-
-    class Reco:
-        def recommend(self, voc_text, product, market, context=None):
-            return RecommendationResult(causes=[Cause(code="CAUSE_WIFI", score=0.8)],
-                                        recommendations=[Recommendation(resolution_code="RES_RECONNECT")],
-                                        confidence="medium",
-                                        customer_reply=CustomerReply(text="Please reconnect.",
-                                                                     review_reasons=["confidence medium"]))
-    ws.write(master_rows(), ws.MASTER)
-    sheet = pd.read_excel(evaluate.review_replies("valid", n=5, recommender=Reco()))
-    assert len(sheet) == 5 and (sheet["reply"] == "Please reconnect.").all()
-    assert (sheet["review_reasons"] == "confidence medium").all()

@@ -4,8 +4,8 @@ import logging
 import numpy as np
 import pandas as pd
 
-from voc_reco.core import workspace as ws
 from voc_reco.config import CFG
+from voc_reco.core import workspace as ws
 from voc_reco.core.text import clean_text, context_fields, norm_market, norm_product
 
 log = logging.getLogger(__name__)

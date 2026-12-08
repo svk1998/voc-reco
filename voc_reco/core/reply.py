@@ -5,9 +5,9 @@ the issue is not new, every used resolution has approved customer steps, and all
 """
 import re
 
-from voc_reco.config import CFG
 from voc_reco.clients.llm import LLMError, chat_json, reply_schema
 from voc_reco.clients.net import ServiceError
+from voc_reco.config import CFG
 from voc_reco.core.prompts import REPLY
 from voc_reco.core.text import context_str
 

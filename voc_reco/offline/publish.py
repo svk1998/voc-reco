@@ -28,7 +28,8 @@ def run():
                         {"kind": field, "v": tx.version(t)})
         log.info("reco_taxonomy: %d %s codes (%s)", len(out), field, tx.version(t))
 
-    from voc_reco.core.customer_steps import FILE as STEPS_FILE, from_frame
+    from voc_reco.core.customer_steps import FILE as STEPS_FILE
+    from voc_reco.core.customer_steps import from_frame
     if ws.exists(STEPS_FILE):
         steps = from_frame(ws.read(STEPS_FILE))
         db.replace_rows("reco_customer_steps", pd.DataFrame(

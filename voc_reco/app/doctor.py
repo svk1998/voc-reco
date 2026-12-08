@@ -1,6 +1,6 @@
 """Check every dependency before running the pipeline: LLM, embeddings, reranker, Qdrant, MySQL."""
-from voc_reco.config import CFG
 from voc_reco.clients.net import get_json
+from voc_reco.config import CFG
 
 
 def _check(name, fn):

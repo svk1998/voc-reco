@@ -147,20 +147,20 @@ green, and follow AGENTS.md.
    `split` dates; `compare.old_rag` and `compare.old_search` body templates and JSON paths.
    If anything in config.example.yaml must change for everyone (not just this site), change it
    there too, without real values.
-2. **Text cleaning** (`text.py`): masking rules for every PII format found in A6; greeting,
+2. **Text cleaning** (`core/text.py`): masking rules for every PII format found in A6; greeting,
    sign-off, signature and footer removal for the real templates (A5), for each language; HTML
    handling if needed. Add tests with made-up strings of the same shape.
-3. **Source handling** (`offline/extract.py`): if one VoC spans several rows (multiple answers,
+3. **Source handling** (`voc_reco/offline/extract.py`): if one VoC spans several rows (multiple answers,
    thread messages), aggregate in SQL or in extract so there is one row per VoC; decide which
    answer is the "resolution" (first agent answer? final answer?) and document it.
-4. **Endpoints**: adapt `llm.py`, `embed.py`, `rerank.py` only where the real servers differ
+4. **Endpoints**: adapt `clients/llm.py`, `clients/embed.py`, `clients/rerank.py` only where the real servers differ
    (paths, auth headers, response shapes, json_mode support). If the backend has a gateway that
    must be used, route through it.
-5. **Qdrant**: confirm collection settings in `store.py` (dimension from the real embedding
+5. **Qdrant**: confirm collection settings in `clients/store.py` (dimension from the real embedding
    model, distance, payload indexes) and that it never touches existing collections.
 6. **MySQL**: align `sql/schema.sql` with the team's conventions (naming, charset, migration tool
    format); add a migration file in their tool's format if they use one.
-7. **API contract** (`service.py`): if the backend needs different field names or extra fields
+7. **API contract** (`app/service.py`): if the backend needs different field names or extra fields
    (ticket id, tenant, language), add them without breaking the rule that `customer_reply`
    holds the only customer-facing text. Keep `/feedback` fields covering A-F needs.
 8. **Compare report**: make sure `compare` calls the real old RAG and search endpoints correctly,

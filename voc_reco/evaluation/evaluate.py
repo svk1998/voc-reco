@@ -16,15 +16,15 @@ import pandas as pd
 from sklearn.metrics import f1_score
 from tqdm import tqdm
 
+from voc_reco.config import CFG
+from voc_reco.core import playbook as pbk
 from voc_reco.core import taxonomy as tx
 from voc_reco.core import workspace as ws
-from voc_reco.config import CFG
 from voc_reco.core.contracts import as_result, require_columns
-from voc_reco.core import playbook as pbk
+from voc_reco.core.text import row_context
 from voc_reco.offline.label import label_texts
 from voc_reco.online.classifier import CauseClassifier, combine
 from voc_reco.online.retriever import Retriever
-from voc_reco.core.text import row_context
 from voc_reco.online.trained_model import load_for
 
 EVAL_COLUMNS = ["voc_id", "split", "product", "market", "voc_clean", "voc_summary", "cause_code", "resolution_code"]

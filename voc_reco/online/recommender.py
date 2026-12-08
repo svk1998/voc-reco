@@ -5,14 +5,21 @@ import time
 
 import pandas as pd
 
-from voc_reco.core import taxonomy as tx
-from voc_reco.core import workspace as ws
-from voc_reco.config import CFG
-from voc_reco.core.contracts import (Cause, CustomerReply, Evidence, Recommendation, RecommendationResult, Retrieved,
-                         require_columns)
-from voc_reco.core.customer_steps import lookup as lookup_steps
 from voc_reco.clients.llm import LLMError, chat_json, compose_schema
 from voc_reco.clients.net import ServiceError
+from voc_reco.config import CFG
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
+from voc_reco.core.contracts import (
+    Cause,
+    CustomerReply,
+    Evidence,
+    Recommendation,
+    RecommendationResult,
+    Retrieved,
+    require_columns,
+)
+from voc_reco.core.customer_steps import lookup as lookup_steps
 from voc_reco.core.playbook import lookup
 from voc_reco.core.prompts import COMPOSE
 from voc_reco.core.reply import build_reply

@@ -20,37 +20,58 @@ reranker on vLLM, Qdrant for search, MySQL for source data and results. Python >
 
 ## Layout
 
+The package is layered. A module imports only from its own layer and the layers below it
+(`tests/test_layers.py` enforces this):
+
+```text
+app  ->  online | offline | evaluation  ->  core  ->  clients  ->  config
+```
+
+`online` (the live service) never imports `offline` (the batch pipeline); `offline` and
+`evaluation` may import `online`, and `evaluation` may import `offline`.
+
 ```text
 voc_reco/
-  cli.py              every command: python -m voc_reco <command>  (-h lists them)
-  config.py           loads and validates config.yaml; ${ENV_VAR} expansion; CFG["section"]["key"]
-  contracts.py        pydantic result contract (RecommendationResult, as_result) + require_columns
-  workspace.py        file names inside work_dir (parquet / xlsx intermediates)
-  net.py              HTTP POST with retries (LLM, embeddings, reranker)
-  llm.py              Qwen client: vLLM /v1/chat/completions or Ollama /api/chat; JSON schemas
-  embed.py            embeddings: Ollama /api/embed or OpenAI-compatible /v1/embeddings
-  rerank.py           vLLM /v1/rerank
-  sparse.py           BM25 sparse vectors computed locally (Qdrant applies IDF)
-  store.py            Qdrant collection: dense + sparse vectors, payload, hybrid query (RRF)
-  db.py               MySQL via SQLAlchemy; read source, write reco_* tables only
-  text.py             clean_text (NFKC, HTML, PII masking, greetings), product/market aliases
-  prompts.py          every prompt; domain wording comes from config `domain`
-  taxonomy.py         load/format taxonomies, catch-all codes, versions
-  summary.py          normalized English summary per VoC (same prompt offline and online)
-  reply.py            customer reply from approved customer_steps + safety checks
-  customer_steps.py   optional product-specific customer steps
-  trained.py          optional trained cause classifier (logistic regression)
-  evaluate.py         code-matching metrics, baselines, weight grid, review-replies sheet
-  judge.py            Qwen judge: reply vs the resolution text support actually sent
-  compare.py          Old RAG vs Old RAG + Playbook vs Revised RAG + Playbook report
-  doctor.py           connectivity and format checks for every dependency
-  service.py          FastAPI: /recommend /feedback /reload /health
-  offline/            extract, cluster, name, apply_taxonomy, label, check, split, master,
-                      summarize, playbook, index, publish, train_classifier
-  online/             retriever (Qdrant + rerank), classifier, recommender
-sql/schema.sql        reco_* tables (the only tables this service writes)
-config.example.yaml   template; real config.yaml is git-ignored
-tests/                pytest suite; fakes for every server; Qdrant in memory
+  config.py             loads and validates config.yaml; ${ENV_VAR} expansion; CFG["section"]["key"]
+  app/                  entry points
+    cli.py              every command: voc-reco <command> or python -m voc_reco <command> (-h lists them)
+    service.py          FastAPI: /recommend /feedback /reload /health; time limit, concurrency cap
+    doctor.py           connectivity and format checks for every dependency
+  clients/              talking to servers; no business logic
+    net.py              request_json: per-thread session, retries (LLM, embeddings, reranker, old endpoints)
+    llm.py              Qwen client: vLLM /v1/chat/completions or Ollama /api/chat; JSON schemas
+    embed.py            embeddings: Ollama /api/embed or OpenAI-compatible /v1/embeddings
+    rerank.py           vLLM /v1/rerank
+    store.py            Qdrant collection: dense + sparse vectors, payload, hybrid query (RRF)
+    db.py               MySQL via SQLAlchemy; read source, write reco_* tables only
+    sparse.py           BM25 sparse vectors computed locally (Qdrant applies IDF)
+  core/                 domain logic shared by the pipeline and the service
+    contracts.py        pydantic result contract (RecommendationResult, as_result) + require_columns
+    taxonomy.py         load/format taxonomies, catch-all codes, versions, gold_resolutions
+    text.py             clean_text (NFKC, HTML, PII masking, greetings), aliases, row_context
+    prompts.py          every prompt; domain wording comes from config `domain`
+    summary.py          normalized English summary per VoC (same prompt offline and online)
+    playbook.py         build / lookup / resolutions_for / baseline (pure, no I/O)
+    reply.py            customer reply from approved customer_steps + safety checks
+    customer_steps.py   optional product-specific customer steps
+    workspace.py        files in work_dir; atomic writes
+  offline/              batch pipeline steps (each has run())
+    extract, cluster, name, apply_taxonomy, label, check, split, master, summarize,
+    playbook (writes the playbook), index, publish, train_classifier
+  online/               the live recommendation path
+    retriever.py        Qdrant hybrid search + rerank
+    classifier.py       Qwen + neighbour vote (+ optional trained model)
+    recommender.py      end to end; Recommender.from_config / for_evaluation
+    trained_model.py    optional trained cause classifier (model + load_for)
+  evaluation/
+    evaluate.py         code-matching metrics, baselines, weight grid, review-replies sheet
+    judge.py            Qwen judge: reply vs the resolution text support actually sent
+    compare.py          Old RAG vs Old RAG + Playbook vs Revised RAG + Playbook report
+pyproject.toml          package, dependencies, `voc-reco` command, pytest + ruff settings
+sql/schema.sql          reco_* tables (the only tables this service writes)
+config.example.yaml     template; real config.yaml is git-ignored
+tests/                  mirrors voc_reco/ (tests/core, tests/online ...); tests/helpers.py has
+                        shared fakes; servers are faked, Qdrant in memory, SQLite for MySQL
 ```
 
 ## Data flow
@@ -91,8 +112,10 @@ Split (train/valid/test) is assigned per `dup_group`, from created_at (or year),
 8. **No brand or company names in tracked files.** Product and company wording belongs in
    `config.yaml` (`domain`, `reply.signoff`), which is git-ignored. No secrets, hosts or real
    data in the repo; use `${ENV_VAR}` in config.
-9. **Tests run without servers.** New behaviour gets a test with fakes (see `tests/conftest.py`,
-   `tests/test_clients.py`). `pytest -q` must pass before every commit.
+9. **Tests run without servers.** New behaviour gets a test with fakes, in the `tests/` folder
+   that mirrors the module (see `tests/conftest.py`, `tests/helpers.py`,
+   `tests/clients/test_clients.py`). `pytest -q` and `ruff check voc_reco tests` must pass
+   before every commit.
 10. **Optional features stay optional.** The trained classifier, product-specific steps,
     reranker and compare endpoints must keep working when disabled or not configured.
 11. **Typed boundaries.** `Recommender.recommend` returns a `contracts.RecommendationResult`;
@@ -101,15 +124,20 @@ Split (train/valid/test) is assigned per `dup_group`, from created_at (or year),
     Evaluation code builds its recommender with `Recommender.for_evaluation()`, never by hand.
 12. **Config is validated at load.** A new setting that code depends on gets a check in
     `config.validate()` and a value in `config.example.yaml`.
+13. **Respect the layers.** New modules go into the layer that matches what they do; imports
+    point down only (see Layout). If you need something from a higher layer, move the shared
+    logic down into `core/` instead.
 
 ## Commands
 
 ```bash
-pip install -r requirements.txt
+python -m pip install --upgrade pip       # editable installs need a recent pip
+pip install -e ".[dev]"                   # package + pytest, pytest-cov, ruff (add ,umap for UMAP)
 cp config.example.yaml config.yaml        # then edit (Windows: copy)
-python -m voc_reco doctor                 # checks LLM, embeddings, reranker, Qdrant, MySQL, compare endpoints
+voc-reco doctor                           # checks LLM, embeddings, reranker, Qdrant, MySQL, compare endpoints
 pytest -q                                 # full suite, no servers needed
-python -m voc_reco -h                     # all commands
+ruff check voc_reco tests                 # lint (rules in pyproject.toml)
+voc-reco -h                               # all commands (python -m voc_reco works too)
 ```
 
 Main commands: `extract`, `cluster <field>`, `name <field>`, `apply-taxonomy <field>`,
@@ -124,15 +152,17 @@ Main commands: `extract`, `cluster <field>`, `name <field>`, `apply-taxonomy <fi
 | Different source table, joins or filters | `source.query` in config.yaml (one SELECT returning one row per VoC) |
 | Different column names | `source.columns`, `source.context_columns` |
 | Product / market spelling variants | `source.product_alias`, `source.market_alias` (lowercase keys and values) |
-| New PII format (order no., serial, account id) | `text.PII` + a test in `tests/test_text_and_parsing.py` |
-| Greeting / sign-off templates in VoC or resolution text | `text.GREETING`, `text.SIGNOFF` + tests |
-| Prompt wording | `prompts.py` only; keep JSON shapes in sync with `llm.py` schemas |
-| LLM server specifics | `llm.chat()`; config `llm.*` (`json_mode`, `disable_thinking`, `context_length`) |
+| New PII format (order no., serial, account id) | `PII` in `core/text.py` + a test in `tests/core/test_text.py` |
+| Greeting / sign-off templates in VoC or resolution text | `GREETING`, `SIGNOFF` in `core/text.py` + tests |
+| Prompt wording | `core/prompts.py` only; keep JSON shapes in sync with the schemas in `clients/llm.py` |
+| LLM server specifics | `chat()` in `clients/llm.py`; config `llm.*` (`json_mode`, `disable_thinking`, `context_length`) |
 | Existing RAG / search endpoint formats | `compare.old_rag`, `compare.old_search` in config (body template + JSON paths) |
-| API contract with the backend | `contracts.py` (result fields) and `service.py` (request models); keep `customer_reply` separate from internal fields |
-| Request limits | `service.max_concurrent`, `service.request_timeout_s`; `MAX_TEXT_CHARS` in `service.py` |
-| A new required setting | `config.validate()` + `config.example.yaml` + a case in `tests/test_contracts_config.py` |
+| API contract with the backend | `core/contracts.py` (result fields) and `app/service.py` (request models); keep `customer_reply` separate from internal fields |
+| Request limits | `service.max_concurrent`, `service.request_timeout_s`; `MAX_TEXT_CHARS` in `app/service.py` |
+| A new required setting | `validate()` in `config.py` + `config.example.yaml` + a case in `tests/test_config.py` |
 | New reco table or column | `sql/schema.sql` + `offline/publish.py` (+ the team's migration tool, if any) |
+| Playbook ranking or fallback rules | `core/playbook.py` + `tests/core/test_playbook.py` |
+| A new dependency | `dependencies` (or an extra) in `pyproject.toml` |
 
 ## Conventions
 
@@ -140,10 +170,11 @@ Main commands: `extract`, `cluster <field>`, `name <field>`, `apply-taxonomy <fi
   `logging` (not print, except `doctor`), config through `CFG`, files through `workspace`.
 - Pure logic stays testable without servers: pass `llm_fn`, `embed_fn`, retrievers as arguments.
 - Avoid pandas APIs that differ between 1.5 and 2.x. The suite has been run on pandas 1.5 only;
-  run it on the version you install (`requirements.txt` asks for >= 2.0).
-- Network calls go through `net.request_json` (per-thread session, retries on network errors,
-  429 and 5xx only). Writes of cache or model files go through `workspace.write` /
-  `workspace.atomic_target` (temporary file + rename).
+  run it on the version you install (`pyproject.toml` asks for >= 2.0).
+- Imports are absolute (`from voc_reco.core.text import clean_text`), sorted by ruff.
+- Network calls go through `clients/net.py:request_json` (per-thread session, retries on network
+  errors, 429 and 5xx only). Writes of cache or model files go through `core/workspace.py`
+  (`write`, `atomic_target`: temporary file + rename).
 - Catch the specific exceptions you expect. A broad `except Exception` is only acceptable at a
   boundary that must keep going (API handler, per-row evaluation loop, doctor), and it must log
   the exception type.

@@ -13,11 +13,11 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from voc_reco.core import workspace as ws
-from voc_reco.config import CFG
-from voc_reco.core.contracts import RecommendationResult, as_result, require_columns
 from voc_reco.clients.llm import LLMError, chat_json
 from voc_reco.clients.net import ServiceError
+from voc_reco.config import CFG
+from voc_reco.core import workspace as ws
+from voc_reco.core.contracts import RecommendationResult, as_result, require_columns
 from voc_reco.core.prompts import JUDGE
 from voc_reco.core.text import row_context
 

@@ -5,10 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from voc_reco.online import trained_model as trained_mod
 from voc_reco.evaluation.evaluate import tune_weights
-from voc_reco.online.classifier import CauseClassifier, combine, signal_weights
 from voc_reco.offline.train_classifier import topk_accuracy, train
+from voc_reco.online.classifier import CauseClassifier, combine, signal_weights
 from voc_reco.online.trained_model import TrainedCauseModel, load_for, model_path
 
 TAX = pd.DataFrame({"code": ["C_ZIGBEE", "C_LOGIN", "C_ROUTINE", "CAUSE_UNKNOWN", "CAUSE_OTHER"],

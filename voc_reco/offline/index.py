@@ -9,10 +9,10 @@ import pandas as pd
 from tqdm import tqdm
 
 from voc_reco.clients import store
-from voc_reco.core import taxonomy as tx
-from voc_reco.core import workspace as ws
 from voc_reco.clients.embed import embed
 from voc_reco.clients.sparse import avg_doc_len, doc_vector
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
 from voc_reco.core.text import context_fields
 
 log = logging.getLogger(__name__)

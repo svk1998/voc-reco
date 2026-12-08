@@ -1,8 +1,8 @@
 """Playbook logic (no I/O): which resolutions were used for each cause, by product and market."""
 import pandas as pd
 
-from voc_reco.core import taxonomy as tx
 from voc_reco.config import CFG
+from voc_reco.core import taxonomy as tx
 
 LEVELS = [("cause_code", "product", "market"), ("cause_code", "product"), ("cause_code", "market"), ("cause_code",)]
 

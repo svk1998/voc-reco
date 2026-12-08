@@ -6,17 +6,15 @@ Two model files live in work_dir/<trained_classifier.dir>:
 """
 import logging
 import os
-from datetime import datetime
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from voc_reco.core import taxonomy as tx
-from voc_reco.core import workspace as ws
-from voc_reco.config import CFG
 from voc_reco.clients.embed import embed
+from voc_reco.config import CFG
+from voc_reco.core import workspace as ws
 
 log = logging.getLogger(__name__)
 

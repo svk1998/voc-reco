@@ -5,10 +5,10 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from voc_reco.core import taxonomy as tx
-from voc_reco.core import workspace as ws
 from voc_reco.clients.embed import embed
 from voc_reco.config import CFG
+from voc_reco.core import taxonomy as tx
+from voc_reco.core import workspace as ws
 from voc_reco.online.trained_model import TrainedCauseModel, _cat_frame, model_path
 
 log = logging.getLogger(__name__)

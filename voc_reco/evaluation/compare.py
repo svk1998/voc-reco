@@ -22,13 +22,13 @@ import pandas as pd
 from scipy.stats import binomtest
 from tqdm import tqdm
 
+from voc_reco.clients.net import request_json
+from voc_reco.config import CFG
 from voc_reco.core import taxonomy as tx
 from voc_reco.core import workspace as ws
-from voc_reco.config import CFG
 from voc_reco.core.contracts import as_result, require_columns
-from voc_reco.evaluation.judge import candidate_text, judge_one, summarize_verdicts
-from voc_reco.clients.net import request_json
 from voc_reco.core.text import clean_text, row_context
+from voc_reco.evaluation.judge import candidate_text, judge_one, summarize_verdicts
 
 log = logging.getLogger(__name__)
 NAMES = {"A": "Old RAG", "B": "Old RAG + Playbook", "C": "Revised RAG + Playbook", "B1": "Product + market majority"}

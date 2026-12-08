@@ -50,7 +50,8 @@ design, rollout and common pitfalls.
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+python -m pip install --upgrade pip  # editable installs need a recent pip
+pip install -e ".[dev]"              # the package, its dependencies and test tools; ".[dev,umap]" adds UMAP
 cp config.example.yaml config.yaml   # Windows: copy config.example.yaml config.yaml
 export MYSQL_PASSWORD=...            # Windows: set MYSQL_PASSWORD=...
 mysql -u USER -p DB_NAME < sql/schema.sql
@@ -281,40 +282,39 @@ report, then adapts the service after your go-ahead.
 ## Tests
 
 ```bash
-pytest -q
+pytest -q                     # or: pytest --cov=voc_reco
+ruff check voc_reco tests     # lint; rules in pyproject.toml
 ```
 
 The tests fake the LLM, embeddings, reranker and existing endpoints, run Qdrant in memory and use
-SQLite in place of MySQL, so they need no servers. They cover the pipeline steps, the service API
-(errors, time limit, concurrency cap, masking), the database code, the CLI, `doctor`, the config
-checks and every prompt template.
+SQLite in place of MySQL, so they need no servers. They mirror the package (`tests/core`,
+`tests/online`, ...) and cover the pipeline steps, the service API (errors, time limit,
+concurrency cap, masking), the database code, the CLI, `doctor`, the config checks, every prompt
+template, and the layering rules (`tests/test_layers.py`).
+
+All commands work as `voc-reco <command>` once the package is installed, or as
+`python -m voc_reco <command>`.
 
 ## Layout
 
 ```text
 voc_reco/
-  cli.py               commands (python -m voc_reco -h)
-  config.py            config.yaml loader and validation
-  contracts.py         result contract (pydantic) and table column checks
-  llm.py               LLM client (vLLM / Ollama), JSON schemas
-  embed.py rerank.py   embeddings, reranker
-  store.py sparse.py   Qdrant collection, BM25 sparse vectors
-  db.py                MySQL access
-  text.py              cleaning and PII masking
-  prompts.py           every prompt
-  taxonomy.py summary.py workspace.py net.py
-  reply.py             customer reply and safety checks
-  customer_steps.py    optional product-specific customer steps
-  trained.py           optional trained cause classifier
-  evaluate.py          code-matching metrics, baselines, weight tuning, reply review sheet
-  judge.py             LLM judge against the resolution text actually sent
-  compare.py           comparison with an existing recommendation system
-  doctor.py            dependency checks
-  service.py           FastAPI app
+  config.py            config.yaml loader and validation (used by every layer)
+  app/                 cli (voc-reco command), service (FastAPI), doctor (dependency checks)
+  clients/             net (HTTP + retries), llm (vLLM / Ollama), embed, rerank,
+                       store (Qdrant), db (MySQL), sparse (BM25 vectors)
+  core/                contracts (result contract), taxonomy, text (cleaning, PII masking),
+                       prompts, summary, playbook, reply (customer reply + checks),
+                       customer_steps, workspace (atomic file writes)
   offline/             extract, cluster, name, apply_taxonomy, label, check, split, master,
                        summarize, playbook, index, publish, train_classifier
-  online/              retriever, classifier, recommender
+  online/              retriever, classifier, recommender, trained_model
+  evaluation/          evaluate (code matching), judge (LLM judge), compare (old vs new)
+pyproject.toml         package, dependencies, voc-reco command, pytest and ruff settings
 sql/schema.sql         reco_* tables
 docs/                  implementation plan, coding-agent prompt
-tests/                 pytest suite
+tests/                 mirrors voc_reco/; tests/test_layers.py enforces the layering
 ```
+
+Layers import only downwards: `app -> online | offline | evaluation -> core -> clients -> config`.
+The live service (`online/`) never imports the batch pipeline (`offline/`).

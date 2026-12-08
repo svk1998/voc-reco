@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 
 from voc_reco.clients import embed as embed_mod
-from voc_reco.clients import llm, rerank as rerank_mod
+from voc_reco.clients import llm
+from voc_reco.clients import rerank as rerank_mod
 
 
 @pytest.fixture
@@ -63,8 +64,8 @@ def test_rerank_sorts_and_can_be_disabled(captured, cfg):
 def test_qdrant_store_and_retriever(monkeypatch, cfg):
     qdrant_client = pytest.importorskip("qdrant_client")
     from voc_reco.clients import store
-    from voc_reco.online import retriever as retr_mod
     from voc_reco.clients.sparse import avg_doc_len, doc_vector
+    from voc_reco.online import retriever as retr_mod
 
     mem = qdrant_client.QdrantClient(":memory:")
     monkeypatch.setattr(store, "client", lambda: mem)

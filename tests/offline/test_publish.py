@@ -12,8 +12,8 @@ from sqlalchemy import text  # noqa: E402
 
 from voc_reco.clients import db  # noqa: E402
 from voc_reco.core import workspace as ws  # noqa: E402
-from voc_reco.offline import publish  # noqa: E402
 from voc_reco.core.playbook import build  # noqa: E402
+from voc_reco.offline import publish  # noqa: E402
 
 # SQLite stand-ins for sql/schema.sql (MySQL syntax): same tables and columns.
 DDL = [

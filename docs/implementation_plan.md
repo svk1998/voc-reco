@@ -52,7 +52,7 @@ Solid arrows show processing order. Dashed arrows show where the service reads t
 | Playbook | cause × product × market → ranked fixes | `offline/playbook.py` → MySQL `reco_playbook` |
 | Qdrant collection `reco_voc_cases` | Labeled VoC summaries, dense + BM25 vectors | `offline/index.py`, `online/retriever.py` |
 | Cause classifier | Qwen + neighbour vote (+ optional trained model) → top-3 causes | `online/classifier.py` |
-| Recommendation service | REST API called by the existing VoC system; writes and checks the customer reply | `online/recommender.py`, `service.py` |
+| Recommendation service | REST API called by the existing VoC system; writes and checks the customer reply | `online/recommender.py`, `app/service.py` |
 
 **Key decisions**
 
@@ -119,7 +119,7 @@ The service uses only servers you already run. One `config.yaml` holds every hos
 | Vector search | Qdrant ≥ 1.10 | Query API, prefetch + RRF fusion | New collection `reco_voc_cases`; existing collections untouched |
 | Data | MySQL | Read: your VoC table. Write: `reco_*` tables | `sql/schema.sql` creates them |
 
-**Qwen-specific settings** (already handled in `voc_reco/llm.py`)
+**Qwen-specific settings** (already handled in `voc_reco/clients/llm.py`)
 
 - **Thinking off.** vLLM gets `chat_template_kwargs: {enable_thinking: false}`; Ollama gets `think: false`. Any `<think>` block that still appears is stripped before parsing.
 - **Enforced JSON.** `json_mode: schema` sends a JSON schema (vLLM `response_format`, Ollama `format`). Code fields are enums of the current taxonomy, so Qwen cannot return an unknown code.
@@ -131,12 +131,13 @@ The service uses only servers you already run. One `config.yaml` holds every hos
 ```text
 py -3.11 -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+pip install -e ".[dev]"                      (package + test tools; add ,umap for UMAP clustering)
 copy config.example.yaml config.yaml        (then edit hosts, models, columns)
 set MYSQL_PASSWORD=...
 mysql -u USER -p DB_NAME < sql\schema.sql
-python -m voc_reco doctor
-pytest -q                                    (44 tests; no servers needed)
+voc-reco doctor                              (same as python -m voc_reco doctor)
+pytest -q                                    (no servers needed)
 ```
 
 Python 3.10 or newer works. `doctor` prints OK/FAIL for the LLM server type and model names, a JSON reply from Qwen, the embedding dimension, a rerank call, Qdrant collections and the row count of your source query.
@@ -164,23 +165,24 @@ The `domain` block tells every prompt what the VoC covers. VoC submitted through
 
 ```text
 voc-reco/
-  config.example.yaml   requirements.txt   README.md   sql/schema.sql
+  pyproject.toml        package, dependencies, `voc-reco` command, pytest + ruff settings
+  config.example.yaml   README.md   AGENTS.md   sql/schema.sql   docs/
   voc_reco/
-    cli.py              all commands (python -m voc_reco <command>)
-    llm.py              Qwen client for vLLM / Ollama + JSON schemas
-    embed.py rerank.py store.py sparse.py   embeddings, reranker, Qdrant, BM25 vectors
-    text.py prompts.py taxonomy.py summary.py db.py config.py workspace.py doctor.py
-    offline/            extract, cluster, name, apply_taxonomy, label, check, split,
-                        master, summarize, playbook, index, publish
-    online/             retriever, classifier, recommender
-    evaluate.py         metrics, baselines, weight tuning, calibration
-    service.py          FastAPI app: /recommend /feedback /reload /health
-  tests/                fakes for Qwen, embeddings and reranker; in-memory Qdrant
+    config.py           config.yaml loader and validation (used by every layer)
+    app/                cli, service (FastAPI), doctor
+    clients/            net, llm, embed, rerank, store (Qdrant), db (MySQL), sparse (BM25)
+    core/               contracts, taxonomy, text, prompts, summary, playbook, reply,
+                        customer_steps, workspace
+    offline/            extract, cluster, name, apply_taxonomy, label, check, split, master,
+                        summarize, playbook, index, publish, train_classifier
+    online/             retriever, classifier, recommender, trained_model
+    evaluation/         evaluate, judge, compare
+  tests/                mirrors voc_reco/; fakes for every server, Qdrant in memory, SQLite for MySQL
 ```
 
 ## 4. Phase 1 – Extract and clean
 
-`python -m voc_reco extract` reads the source query, writes `data_profile.xlsx`, cleans every text column, masks PII and groups near-duplicates. Expect 1–2 days, mostly filling the product and market alias maps from the profile. Code: `voc_reco/offline/extract.py`, `voc_reco/text.py`.
+`python -m voc_reco extract` reads the source query, writes `data_profile.xlsx`, cleans every text column, masks PII and groups near-duplicates. Expect 1–2 days, mostly filling the product and market alias maps from the profile. Code: `voc_reco/offline/extract.py`, `voc_reco/core/text.py`.
 
 **What it does**
 
@@ -191,7 +193,7 @@ voc-reco/
 5. Moves rows with an empty cause or resolution to `unlabeled.parquet`, drops exact duplicates, and sets `voc_id` = the source id.
 6. Embeds every VoC and joins rows with cosine similarity ≥ 0.97 into one `dup_group` (set `extract.near_dup_threshold: null` to skip). Groups keep copies on one side of the train/test split.
 
-**PII masking** (tested in `tests/test_text_and_parsing.py`)
+**PII masking** (tested in `tests/core/test_text.py`)
 
 | Pattern | Replaced by | Kept on purpose |
 | --- | --- | --- |
@@ -202,7 +204,7 @@ voc-reco/
 | Phone numbers (10–15 digits, optional +country code) | `<PHONE>` | Dates such as 2026-01-12 |
 | (not masked) |  | Model numbers (XR-2400B), error codes (0x80070057), firmware versions |
 
-Spot-check 50 cleaned rows against the originals before Phase 2. If your VoC holds other identifiers (account numbers, serials), add a pattern to `PII` in `text.py`.
+Spot-check 50 cleaned rows against the originals before Phase 2. If your VoC holds other identifiers (account numbers, serials), add a pattern to `PII` in `core/text.py`.
 
 ## 5. Phase 2 – Building the taxonomy without experts
 
@@ -283,7 +285,7 @@ The check writes a new draft with `action`, `merge_into` and the reason in `comm
 
 ## 7. Phase 4 – Playbook
 
-The playbook answers "for this cause, in this product and market, which fixes were used and how often". `python -m voc_reco playbook` builds it from all labeled rows into `work/playbook.parquet`, and `publish` copies it to MySQL `reco_playbook`, where the service reads it. Code: `voc_reco/offline/playbook.py`.
+The playbook answers "for this cause, in this product and market, which fixes were used and how often". `python -m voc_reco playbook` builds it from all labeled rows into `work/playbook.parquet`, and `publish` copies it to MySQL `reco_playbook`, where the service reads it. Code: `voc_reco/core/playbook.py` (logic) and `voc_reco/offline/playbook.py` (the step).
 
 **Table** (`reco_playbook`)
 
@@ -331,7 +333,7 @@ translate to English if needed. Text in [brackets] is metadata about the custome
 
 Each message is sent as `1. [device_type=Smart Hub, os=Android, app_version=1.8.24.21] <cleaned VoC>`, 10 per call.
 
-**Collection design** (`store.py`, `offline/index.py`)
+**Collection design** (`clients/store.py`, `offline/index.py`)
 
 | Choice | Setting | Why |
 | --- | --- | --- |
@@ -380,7 +382,7 @@ The examples are evidence, not rules: when they disagree with a definition, foll
 If no code fits, put CAUSE_UNKNOWN first.
 ```
 
-**Optional: trained cause classifier** (`voc_reco/trained.py`, `offline/train_classifier.py`; off by default)
+**Optional: trained cause classifier** (`voc_reco/online/trained_model.py`, `offline/train_classifier.py`; off by default)
 
 A logistic regression on the summary embedding plus one-hot product, market, device type and OS, trained on the labeled rows. It adds a third score next to Qwen and the vote. With `trained_classifier.enabled: false`, nothing changes.
 
@@ -401,7 +403,7 @@ Codes with fewer than 10 training rows and `CAUSE_UNKNOWN` are left out of the m
 
 ## 10. Phase 7 – Recommendation service and integration
 
-`python -m voc_reco serve` starts a FastAPI service (port 8090) that the existing VoC system calls. Each request makes 3 Qwen calls (summarize, classify, compose), so call it when a VoC is created and store the answer, rather than while an agent waits. Code: `voc_reco/online/recommender.py`, `voc_reco/service.py`.
+`python -m voc_reco serve` starts a FastAPI service (port 8090) that the existing VoC system calls. Each request makes 3 Qwen calls (summarize, classify, compose), so call it when a VoC is created and store the answer, rather than while an agent waits. Code: `voc_reco/online/recommender.py`, `voc_reco/app/service.py`.
 
 **Pipeline for one VoC**
 
@@ -444,7 +446,7 @@ POST /recommend
     "taxonomy_version": "v1.2", "latency_ms": 11800}
 ```
 
-**Customer reply** (`voc_reco/reply.py`; settings under `reply` in `config.yaml`)
+**Customer reply** (`voc_reco/core/reply.py`; settings under `reply` in `config.yaml`)
 
 The reply is the only output a customer sees, so it is built under tighter rules than the internal recommendation.
 
@@ -467,7 +469,7 @@ Before go-live, `python -m voc_reco review-replies --split test -n 50` writes 50
 
 ## 11. Phase 8 – Evaluation
 
-The evaluation tests the newest VoCs the system has never seen and measures each stage separately. Its main metric, resolution hit@3, compares recommendations with the resolution actually recorded, so it needs no expert. Code: `voc_reco/evaluate.py`.
+The evaluation tests the newest VoCs the system has never seen and measures each stage separately. Its main metric, resolution hit@3, compares recommendations with the resolution actually recorded, so it needs no expert. Code: `voc_reco/evaluation/evaluate.py`.
 
 ```text
 python -m voc_reco evaluate --split valid -n 300          (tune here, as often as needed)
@@ -504,7 +506,7 @@ Splits are assigned per `dup_group`, and the same group always lands on the same
 
 With the optional trained classifier enabled, the report adds **B4**: the classifier alone (top-1, top-3 and resolution hit@3), and the weight grid covers all three signals.
 
-**Comparison report: Old RAG vs Old RAG + Playbook vs Revised RAG + Playbook** (`voc_reco/compare.py`)
+**Comparison report: Old RAG vs Old RAG + Playbook vs Revised RAG + Playbook** (`voc_reco/evaluation/compare.py`)
 
 This is the report that answers the project's question. All three variants run on the same held-out VoCs. B and C share the classifier, playbook and customer reply and differ only in retrieval, so A vs B isolates what the playbook adds and B vs C isolates what the new retrieval adds.
 
@@ -541,7 +543,7 @@ For 300 VoCs with the judge on, expect about 300 old-RAG calls, 300 old-search c
 
 **How code matching works.** The resolution text support sent was labeled with one or two resolution codes in Phase 3; that set is the reference. A hit@k means one of the system's top k codes is in the set. Different wording for the same action matches, because both map to the same code. Two limits: the reference labels come from Qwen (their noise is the double-labeling disagreement), and a different but valid fix counts as a miss.
 
-**Qwen judge: the reply against what support actually sent** (`voc_reco/judge.py`)
+**Qwen judge: the reply against what support actually sent** (`voc_reco/evaluation/judge.py`)
 
 The resolution text in your data reads like the reply support sent, so it is used as a reference reply. The judge compares the system's customer reply with it, action by action, in any language.
 
@@ -567,7 +569,7 @@ python -m voc_reco judge-agreement work/eval/judge_test_<time>/judge.xlsx
 | by\_confidence | Whether "high" confidence really is better; sets how far auto-send can go |
 | would\_auto\_send | Quality of the replies that would skip review (when `auto_send` is on) |
 
-**Trusting the judge.** Qwen judging Qwen's own reply can be lenient. A person marks 50 random rows; `judge-agreement` reports raw agreement, Cohen's kappa and the confusion table. Use the judge's rates only when agreement is at least 0.8; otherwise tighten the `JUDGE` prompt in `prompts.py` and check again. Each judge run costs about 5 Qwen calls per VoC (4 for the reply, 1 for the judge): about 1,000 calls for 200 VoCs.
+**Trusting the judge.** Qwen judging Qwen's own reply can be lenient. A person marks 50 random rows; `judge-agreement` reports raw agreement, Cohen's kappa and the confusion table. Use the judge's rates only when agreement is at least 0.8; otherwise tighten the `JUDGE` prompt in `core/prompts.py` and check again. Each judge run costs about 5 Qwen calls per VoC (4 for the reply, 1 for the judge): about 1,000 calls for 200 VoCs.
 
 **Diagnosis guide**
 
@@ -613,7 +615,7 @@ A fourth stage, **auto-send**, is optional: set `reply.auto_send: true` only aft
 
 - One person owns the taxonomy and approves every `apply-taxonomy` run.
 - PII masking runs on every row before it reaches Qwen, embeddings or Qdrant.
-- Taxonomy versions, prompts (`prompts.py`), `config.yaml` and evaluation reports are versioned together, so each recommendation can be traced to the setup that produced it (`taxonomy_version` is in every response).
+- Taxonomy versions, prompts (`core/prompts.py`), `config.yaml` and evaluation reports are versioned together, so each recommendation can be traced to the setup that produced it (`taxonomy_version` is in every response).
 
 ## 13. Timeline, checklist and common pitfalls
 

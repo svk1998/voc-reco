@@ -2,10 +2,10 @@
 import pandas as pd
 
 from voc_reco.clients import store
-from voc_reco.config import CFG
 from voc_reco.clients.embed import embed
 from voc_reco.clients.rerank import rerank
 from voc_reco.clients.sparse import query_vector
+from voc_reco.config import CFG
 
 
 class Retriever:
